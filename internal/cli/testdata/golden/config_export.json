@@ -1,0 +1,12 @@
+{
+  "request_id": "7bb0f190-d82e-4d5a-a377-dbab2d3f0aac",
+  "data": {
+    "base_url": "https://api.example.test",
+    "environment": "sandbox",
+    "timeout": "5s",
+    "retries": 3,
+    "human": false,
+    "api_key_configured": false,
+    "mock_state_mode": "in-memory"
+  }
+}

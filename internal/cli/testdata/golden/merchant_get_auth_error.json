@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "AUTH_ERROR",
+    "message": "invalid API key",
+    "http_status": 401,
+    "request_id": "srv-req-me-1"
+  }
+}

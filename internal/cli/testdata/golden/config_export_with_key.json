@@ -1,0 +1,13 @@
+{
+  "request_id": "e704ddc0-41fa-4d2c-aa7c-ae8580f0bb90",
+  "data": {
+    "base_url": "https://api.plaidly.io",
+    "environment": "sandbox",
+    "timeout": "15s",
+    "retries": 2,
+    "human": false,
+    "api_key_source": "file",
+    "api_key_configured": true,
+    "mock_state_mode": "in-memory"
+  }
+}

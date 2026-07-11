@@ -1,0 +1,4 @@
+/plaidly-cli
+/dist/
+*.test
+.plaidly-cli/

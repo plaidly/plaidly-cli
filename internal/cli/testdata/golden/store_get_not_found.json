@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "store \"store_does_not_exist\" not found",
+    "http_status": 404
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "request_id": "f38e5398-fc3c-4729-a67c-7f0c49ff4853",
+  "data": {
+    "event_type": "payment_session.completed",
+    "session_id": "sess_1",
+    "status": "completed",
+    "amount": 10,
+    "currency": "USDC",
+    "chain": "ethereum",
+    "network": "mainnet",
+    "timestamp": "2026-01-01T00:00:00Z"
+  }
+}

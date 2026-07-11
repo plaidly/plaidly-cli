@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "CONFLICT",
+    "message": "idempotency key already used with a different payload for store.create",
+    "http_status": 409
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "webhook signature verification failed: plaidly: signature mismatch",
+    "http_status": 422,
+    "request_id": "ee643824-3916-4152-8439-4baf55c0569a"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "USAGE_ERROR",
+    "message": "unknown flag: --does-not-exist"
+  }
+}

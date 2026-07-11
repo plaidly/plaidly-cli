@@ -1,0 +1,20 @@
+{
+  "request_id": "0deb5a3e-ec81-4318-9678-90e4be0f3e05",
+  "data": {
+    "id": "store_seed_0001",
+    "merchant_id": "merchant_seed_0001",
+    "name": "vps-shop",
+    "display_name": "VPS Shop",
+    "branding": {
+      "logo_url": "https://example.com/logo.png",
+      "theme": "dark"
+    },
+    "return_url": "https://vps-shop.example.com/return",
+    "locale": "en-US",
+    "metadata": {
+      "seeded": true
+    },
+    "created_at": "2026-07-11T20:25:13Z",
+    "updated_at": "2026-07-11T20:25:13Z"
+  }
+}

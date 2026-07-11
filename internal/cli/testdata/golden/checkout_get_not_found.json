@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "payment session not found",
+    "http_status": 404,
+    "request_id": "srv-req-get-1"
+  }
+}

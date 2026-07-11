@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "amount must be positive",
+    "http_status": 422,
+    "request_id": "srv-req-create-1"
+  }
+}

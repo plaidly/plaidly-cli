@@ -1,0 +1,12 @@
+{
+  "request_id": "srv-req-me-1",
+  "data": {
+    "id": "merchant_123",
+    "name": "Acme Sandbox",
+    "email": "acme@example.com",
+    "environment": "",
+    "status": "",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": ""
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "request_id": "c5dfb97f-79b4-4661-9dac-35bd9ef8ee9f",
+  "idempotency_key": "store-create-key-1",
+  "data": {
+    "id": "store_4af19b0c-dcd3-42db-b442-ad1629d7055c",
+    "merchant_id": "merchant_seed_0001",
+    "name": "vps-shop-2",
+    "created_at": "2026-07-11T20:25:13Z",
+    "updated_at": "2026-07-11T20:25:13Z"
+  }
+}
