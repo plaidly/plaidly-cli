@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "registration_intent_id is required: run merchant register-request-email then merchant register-confirm-email first",
+    "http_status": 422
+  }
+}

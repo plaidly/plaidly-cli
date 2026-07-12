@@ -1,0 +1,14 @@
+{
+  "request_id": "srv-req-policy-1",
+  "idempotency_key": "58fbeece-088a-42c0-bd3e-ef798677fb62",
+  "data": {
+    "enabled": [
+      {
+        "chain": "solana",
+        "token": "USDC",
+        "network": "mainnet"
+      }
+    ],
+    "updated_at": "2026-01-01T00:00:00Z"
+  }
+}

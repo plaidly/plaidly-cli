@@ -12,7 +12,7 @@ import (
 func newPaymentMethodCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "payment-method",
-		Short: "List payment methods (real) and update acceptance policy (mock)",
+		Short: "List payment methods and update acceptance policy (both real when authenticated)",
 	}
 	cmd.AddCommand(newPaymentMethodListCmd(app))
 	cmd.AddCommand(newPaymentMethodPolicyUpdateCmd(app))
@@ -40,7 +40,7 @@ func newPaymentMethodPolicyUpdateCmd(app *App) *cobra.Command {
 	var disableChains, disableTokens, disableNetworks []string
 	cmd := &cobra.Command{
 		Use:   "policy-update",
-		Short: "Update the merchant's payment method acceptance policy (mock: not yet a real endpoint)",
+		Short: "Update the merchant's payment method acceptance policy (real: PUT /v1/me/payment_method_policy)",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

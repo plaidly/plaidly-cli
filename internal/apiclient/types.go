@@ -25,11 +25,32 @@ type Merchant struct {
 }
 
 type RegisterMerchantInput struct {
-	IdempotencyKey string
-	Name           string
-	Email          string
-	WebhookURL     string
-	Environment    string
+	IdempotencyKey       string
+	Name                 string
+	Email                string
+	WebhookURL           string
+	Environment          string
+	RegistrationIntentID string
+}
+
+type RequestEmailVerificationInput struct {
+	Email           string
+	InvitationToken string
+}
+
+type EmailVerificationIntent struct {
+	RegistrationIntentID string `json:"registration_intent_id"`
+	ExpiresAt            string `json:"expires_at"`
+}
+
+type ConfirmEmailVerificationInput struct {
+	RegistrationIntentID string
+	Code                 string
+}
+
+type EmailVerificationConfirmation struct {
+	RegistrationIntentID string `json:"registration_intent_id"`
+	Verified             bool   `json:"verified"`
 }
 
 type UpdateMerchantInput struct {
@@ -89,6 +110,8 @@ type Store struct {
 	ID          string         `json:"id"`
 	MerchantID  string         `json:"merchant_id"`
 	Name        string         `json:"name"`
+	Slug        string         `json:"slug,omitempty"`
+	Description string         `json:"description,omitempty"`
 	DisplayName string         `json:"display_name,omitempty"`
 	Branding    map[string]any `json:"branding,omitempty"`
 	ReturnURL   string         `json:"return_url,omitempty"`
@@ -101,6 +124,8 @@ type Store struct {
 type CreateStoreInput struct {
 	IdempotencyKey string
 	Name           string
+	Slug           string
+	Description    string
 	DisplayName    string
 	ReturnURL      string
 	Locale         string
@@ -112,6 +137,8 @@ type UpdateStoreInput struct {
 	IdempotencyKey string
 	ID             string
 	Name           *string
+	Slug           *string
+	Description    *string
 	DisplayName    *string
 	ReturnURL      *string
 	Locale         *string
@@ -129,6 +156,7 @@ type CatalogItem struct {
 	StoreID         string         `json:"store_id"`
 	Kind            string         `json:"kind"`
 	Name            string         `json:"name"`
+	Slug            string         `json:"slug,omitempty"`
 	Description     string         `json:"description,omitempty"`
 	FulfillmentType string         `json:"fulfillment_type,omitempty"`
 	Status          string         `json:"status"`
@@ -141,6 +169,7 @@ type CreateCatalogItemInput struct {
 	IdempotencyKey  string
 	StoreID         string
 	Name            string
+	Slug            string
 	Description     string
 	FulfillmentType string
 	Metadata        map[string]any
@@ -150,6 +179,7 @@ type UpdateCatalogItemInput struct {
 	IdempotencyKey  string
 	ID              string
 	Name            *string
+	Slug            *string
 	Description     *string
 	FulfillmentType *string
 	Metadata        map[string]any

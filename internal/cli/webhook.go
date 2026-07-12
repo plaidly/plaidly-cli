@@ -12,7 +12,7 @@ import (
 func newWebhookCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "webhook",
-		Short: "Configure and test the merchant webhook endpoint (mock: BDT-542 not yet live)",
+		Short: "Configure and test the merchant webhook endpoint (mock: real endpoints exist server-side but are not wired in this pass, see DEPENDENCIES.md)",
 	}
 	cmd.AddCommand(newWebhookConfigureCmd(app))
 	cmd.AddCommand(newWebhookTestCmd(app))

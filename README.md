@@ -8,26 +8,32 @@ Part of Linear epic BDT-541 ("AI-first Plaidly"), ticket BDT-544.
 
 ## Architecture
 
-Every resource group (merchant, webhook, credentials, store, product, plan, price,
-payment-method, checkout, wallet, event, discovery) is defined as a small Go interface
-in [`internal/apiclient`](internal/apiclient). There are two implementations:
+Every resource group (merchant, registration, webhook, credentials, store, product,
+plan, price, payment-method, checkout, wallet, event, discovery) is defined as a small
+Go interface in [`internal/apiclient`](internal/apiclient). There are two
+implementations:
 
 - [`internal/sdkbackend`](internal/sdkbackend) wraps the official
-  [`plaidly-go`](https://github.com/plaidly/plaidly-go) SDK for endpoints that are real
-  and stable today.
+  [`plaidly-go`](https://github.com/plaidly/plaidly-go) SDK (`v0.4.0+`) for endpoints
+  that are real and stable today — as of BDT-542 (registration/proof-of-work), BDT-223
+  (catalog), and BDT-529 (payment-method policy) landing, that's almost everything.
 - [`internal/mockbackend`](internal/mockbackend) is an in-memory (optionally
-  file-persisted) fixture store used for resource groups that are designed but not yet
-  built server-side (BDT-542, BDT-223).
+  file-persisted) fixture store. It now backs only: (a) resource groups with genuinely
+  no real endpoint yet (`merchant update`, `webhook configure`/`test`, `credentials
+  rotate`/`revoke`/`list`), and (b) `store`/`product`/`plan`/`price` when **no API key is
+  configured**, as a local/offline-dev fallback (an agent can still run a full catalog
+  demo without hitting the network or holding a key).
 
 Command construction happens once, in [`internal/cli/app.go`](internal/cli/app.go)
 (`buildApp`), which wires each interface field on the `Backends` struct to either a
 `sdkbackend` or `mockbackend` implementation (or, for groups that mix real and mock
-methods, a small composite from [`internal/apiclient/compose.go`](internal/apiclient/compose.go)).
-This is the **one place** that needs to change when BDT-542 or BDT-223 ship: swap the
-relevant `mockbackend.New...()` call for a `sdkbackend.New...()` call. Nothing in
-`internal/cli/*.go` (the cobra command layer) needs to change, since commands only ever
-depend on the small interfaces. See [`DEPENDENCIES.md`](DEPENDENCIES.md) for the
-command-by-command real/mock breakdown and exactly what unblocks each mock.
+methods, a small composite from [`internal/apiclient/compose.go`](internal/apiclient/compose.go),
+e.g. `merchant register` is real while `merchant update` stays mock). Nothing in
+`internal/cli/*.go` (the cobra command layer) needs to change to promote a command from
+mock to real, since commands only ever depend on the small interfaces. See
+[`DEPENDENCIES.md`](DEPENDENCIES.md) for the full command-by-command real/mock
+breakdown, including the couple of flags whose real-backend semantics differ from the
+mock (documented per-flag in `--help` text too).
 
 ## Install
 
@@ -147,24 +153,34 @@ actually used — supplied or generated — is always echoed back as the top-lev
 `idempotency_key` field in the JSON response, so a caller can capture it for retries
 even if it didn't supply one.
 
-For the one real, SDK-backed mutating call today (`checkout create` →
-`POST /v1/payment_sessions`), the key is sent as the `Idempotency-Key` HTTP header,
-matching plaidly-api's convention (merchant-scoped, 24h TTL, payload-fingerprinted;
-replaying the same key with an identical payload returns the original resource, the
-same key with a different payload returns 409 → exit 5 / `CONFLICT`). See
-`internal/sdkbackend/checkout.go` and `DEPENDENCIES.md` for how this was wired.
+For real, SDK-backed mutating calls that support it (`checkout create` →
+`POST /v1/payment_sessions`, and `store`/`product`/`plan`/`price create` →
+`POST /v1/stores|products|plans|prices`), the key is sent as the `Idempotency-Key` HTTP
+header, matching plaidly-api's convention (merchant-scoped, 24h TTL,
+payload-fingerprinted; replaying the same key with an identical payload returns the
+original resource, the same key with a different payload returns 409 → exit 5 /
+`CONFLICT`). `merchant register` also carries an idempotency key, but as a body field
+(`registration_intent_id`'s sibling `idempotency_key`) rather than a header. Update,
+delete, publish, archive, and select calls do not have a real idempotency mechanism
+server-side today (their `--idempotency-key` value is still generated/echoed in the
+response envelope for uniform scripting, just not sent to the server). See
+`internal/sdkbackend/*.go` and `DEPENDENCIES.md` for exactly which calls send the key
+and how.
 
-Mock-backed mutating commands implement the same replay/conflict semantics locally
+Mock-backed mutating commands (`merchant update`, `webhook configure`/`test`,
+`credentials rotate`/`revoke`, and `store`/`product`/`plan`/`price` when no API key is
+configured) implement the same replay/conflict semantics locally
 (`internal/mockbackend/state.go`), fingerprinting the request payload and returning
-409/`CONFLICT` on a payload mismatch, so idempotency behavior is exercisable and
-testable end-to-end even before BDT-542/BDT-223 ship.
+409/`CONFLICT` on a payload mismatch.
 
 ## Base URL, environment, timeout, retries
 
 - `--base-url` (default `https://api.plaidly.io`), also settable via `PLAIDLY_BASE_URL`.
-- `--environment` (`sandbox` | `production`) — informational metadata carried through
-  to `config export`; no real API-side sandbox/production gate exists yet to enforce
-  against, so this is pass-through today rather than a hard guardrail.
+- `--environment` (`sandbox` | `production`) — drives `merchant register`'s `sandbox`
+  request field (`sandbox` → `true`, `production` → `false`) and is carried through to
+  `config export`. Real merchant creation is sandbox-only for unauthenticated/public
+  registration; `production` here is accepted but the server enforces sandbox-only for
+  the public flow regardless (see `RegisterMerchantRequest`'s description in the spec).
 - `--timeout` (duration, e.g. `10s`) — applied as a single context deadline around the
   whole command invocation, including any retries.
 - `--retries` (int, default `2`) — retry count applied only to safe operations: GETs,
@@ -177,9 +193,11 @@ falls back to a CLI-generated UUID (still labeled `request_id`) when it doesn't 
 
 ## Mock backend state
 
-Resource groups that aren't real API endpoints yet (see `DEPENDENCIES.md`) are served
-by an in-memory fixture store seeded with a couple of realistic sample records
-(a store, a product, a plan, a price, a merchant, credentials).
+Resource groups with no real endpoint at all (`merchant update`, `webhook
+configure`/`test`, `credentials rotate`/`revoke`/`list`), plus `store`/`product`/`plan`/
+`price` whenever no API key is configured (see `DEPENDENCIES.md`), are served by an
+in-memory fixture store seeded with a couple of realistic sample records (a store, a
+product, a plan, a price, a merchant, credentials).
 
 By default this state is **pure in-memory and resets on every invocation** — each CLI
 process starts from the same seed data. This is deliberate: a stray script run should
@@ -221,7 +239,7 @@ waiting on stdin unless a command explicitly documents that it reads from stdin
 
 ```
 plaidly-cli discover
-plaidly-cli merchant register|get|update
+plaidly-cli merchant register-request-email|register-confirm-email|register|get|update
 plaidly-cli webhook configure|test
 plaidly-cli credentials rotate|revoke|list
 plaidly-cli store create|get|update|delete|list
@@ -237,6 +255,107 @@ plaidly-cli config export
 
 See [`DEPENDENCIES.md`](DEPENDENCIES.md) for which of these are wired to the live API
 today versus served by the mock backend.
+
+## Registration flow (sandbox merchant onboarding)
+
+Public/sandbox merchant registration is a mandatory multi-step, anti-abuse-gated flow
+server-side (BDT-542): verify an email address, solve a proof-of-work puzzle (unless an
+invitation token exempts you), then register. This CLI splits it into the three calls
+the API forces — a code from a real inbox can't be supplied in one shot, so this cannot
+be a single command for a cold-start real email. All three commands work with **no API
+key configured**, since a brand-new merchant doesn't have one yet (the registration
+endpoints are unauthenticated server-side).
+
+**Step 1 — request a verification code.** Sends a one-time code to the given address.
+The response shape is identical whether or not the email passes the server's
+trusted-email policy, so it never reveals policy membership or account existence.
+
+```bash
+plaidly-cli merchant register-request-email --email agent@example.com
+```
+
+```json
+{
+  "request_id": "...",
+  "data": {
+    "registration_intent_id": "intent_abc123",
+    "expires_at": "2026-01-01T00:15:00Z"
+  }
+}
+```
+
+Capture `registration_intent_id` — every later step needs it.
+
+**Step 2 — confirm the code.** Read the code out of the inbox that received it (out of
+band; this CLI has no email client), then:
+
+```bash
+plaidly-cli merchant register-confirm-email \
+  --registration-intent-id intent_abc123 \
+  --code 123456
+```
+
+```json
+{ "request_id": "...", "data": { "registration_intent_id": "intent_abc123", "verified": true } }
+```
+
+**Step 3 — register.** This single command internally requests a proof-of-work
+challenge, solves it locally (`plaidly.SolveProofOfWork`, a plain CPU-bound
+leading-zero-bits search — no extra command needed), and submits the registration in
+one call:
+
+```bash
+plaidly-cli merchant register \
+  --name "My Sandbox Merchant" \
+  --registration-intent-id intent_abc123 \
+  --webhook-url https://example.com/webhooks/plaidly
+```
+
+```json
+{
+  "request_id": "...",
+  "idempotency_key": "...",
+  "data": {
+    "id": "merchant_...",
+    "name": "My Sandbox Merchant",
+    "environment": "sandbox",
+    "created_at": "...",
+    "api_key": "sk_sandbox_...",
+    "webhook_secret": "whsec_..."
+  }
+}
+```
+
+`api_key`/`webhook_secret` are one-time values — see "Secret handling" above for the
+TTY-refusal gate. Save `data.api_key` (e.g. to a `chmod 600` file) and pass it via
+`--api-key-file` to every subsequent command.
+
+**Invitation-token bypass.** If `--invitation-token` is passed to
+`register-request-email` and it's valid, the server may skip the proof-of-work
+requirement entirely (`merchant register` detects this transparently — it always asks
+the server first via `RequestRegistrationProofOfWork`, and only solves a puzzle when the
+response says `required: true`). The flow is otherwise identical — still request-email,
+confirm-email, then register.
+
+**End-to-end example (bash, real API, one inbox round-trip):**
+
+```bash
+INTENT=$(plaidly-cli merchant register-request-email --email you@example.com \
+  | jq -r '.data.registration_intent_id')
+
+# ... read the code from your inbox ...
+read -rp "verification code: " CODE
+
+plaidly-cli merchant register-confirm-email \
+  --registration-intent-id "$INTENT" --code "$CODE"
+
+plaidly-cli merchant register \
+  --name "My Agent Merchant" --registration-intent-id "$INTENT" \
+  | jq -r '.data.api_key' > ~/.plaidly-cli/api-key
+chmod 600 ~/.plaidly-cli/api-key
+
+plaidly-cli --api-key-file ~/.plaidly-cli/api-key merchant get
+```
 
 ## Testing
 

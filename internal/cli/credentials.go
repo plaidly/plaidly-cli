@@ -12,7 +12,7 @@ import (
 func newCredentialsCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "credentials",
-		Short: "Rotate, revoke, and list API credentials (mock: BDT-542 not yet live)",
+		Short: "Rotate, revoke, and list API credentials (mock: no real credential-lifecycle endpoints exist)",
 	}
 	cmd.AddCommand(newCredentialsRotateCmd(app))
 	cmd.AddCommand(newCredentialsRevokeCmd(app))

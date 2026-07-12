@@ -80,3 +80,8 @@ type WalletClient interface {
 type DiscoveryClient interface {
 	Discover(ctx context.Context) (*DiscoveryDocument, Meta, error)
 }
+
+type RegistrationClient interface {
+	RequestEmail(ctx context.Context, in RequestEmailVerificationInput) (*EmailVerificationIntent, Meta, error)
+	ConfirmEmail(ctx context.Context, in ConfirmEmailVerificationInput) (*EmailVerificationConfirmation, Meta, error)
+}

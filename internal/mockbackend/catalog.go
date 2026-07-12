@@ -79,6 +79,7 @@ func (b *Backend) createCatalogItem(ctx context.Context, kind string, in apiclie
 			StoreID:         in.StoreID,
 			Kind:            kind,
 			Name:            in.Name,
+			Slug:            in.Slug,
 			Description:     in.Description,
 			FulfillmentType: in.FulfillmentType,
 			Status:          "draft",
@@ -114,6 +115,9 @@ func (b *Backend) updateCatalogItem(ctx context.Context, kind string, in apiclie
 		}
 		if in.Name != nil {
 			it.Name = *in.Name
+		}
+		if in.Slug != nil {
+			it.Slug = *in.Slug
 		}
 		if in.Description != nil {
 			it.Description = *in.Description
