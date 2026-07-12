@@ -21,8 +21,6 @@ type idemEntry struct {
 
 type state struct {
 	Merchant       *apiclient.Merchant               `json:"merchant"`
-	Webhook        *apiclient.WebhookConfig          `json:"webhook"`
-	Credentials    map[string]*apiclient.Credential  `json:"credentials"`
 	Stores         map[string]*apiclient.Store       `json:"stores"`
 	Products       map[string]*apiclient.CatalogItem `json:"products"`
 	Plans          map[string]*apiclient.CatalogItem `json:"plans"`
@@ -34,7 +32,6 @@ type state struct {
 
 func newEmptyState() *state {
 	return &state{
-		Credentials:    map[string]*apiclient.Credential{},
 		Stores:         map[string]*apiclient.Store{},
 		Products:       map[string]*apiclient.CatalogItem{},
 		Plans:          map[string]*apiclient.CatalogItem{},
@@ -100,9 +97,6 @@ func (b *Backend) load() error {
 	st := newEmptyState()
 	if err := json.Unmarshal(data, st); err != nil {
 		return err
-	}
-	if st.Credentials == nil {
-		st.Credentials = map[string]*apiclient.Credential{}
 	}
 	if st.Stores == nil {
 		st.Stores = map[string]*apiclient.Store{}
@@ -197,4 +191,11 @@ func withIdempotencyVoid(b *Backend, scope, key string, payload any, mutate func
 
 func (b *Backend) meta() apiclient.Meta {
 	return apiclient.Meta{RequestID: b.newID(), RequestIDSource: "client"}
+}
+
+func merchantIDOrSeed(b *Backend) string {
+	if b.st.Merchant != nil {
+		return b.st.Merchant.ID
+	}
+	return "merchant_unregistered"
 }

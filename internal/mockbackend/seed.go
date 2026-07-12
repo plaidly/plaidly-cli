@@ -17,24 +17,6 @@ func (b *Backend) seed() {
 		UpdatedAt:   now,
 	}
 
-	b.st.Webhook = &apiclient.WebhookConfig{
-		MerchantID: merchantID,
-		URL:        "https://example.com/webhooks/plaidly",
-		Status:     "configured",
-		UpdatedAt:  now,
-	}
-
-	b.st.Credentials["cred_seed_api_key"] = &apiclient.Credential{
-		ID:        "cred_seed_api_key",
-		Type:      "api_key",
-		CreatedAt: now,
-	}
-	b.st.Credentials["cred_seed_webhook_secret"] = &apiclient.Credential{
-		ID:        "cred_seed_webhook_secret",
-		Type:      "webhook_secret",
-		CreatedAt: now,
-	}
-
 	storeID := "store_seed_0001"
 	b.st.Stores[storeID] = &apiclient.Store{
 		ID:          storeID,

@@ -14,15 +14,16 @@ Go interface in [`internal/apiclient`](internal/apiclient). There are two
 implementations:
 
 - [`internal/sdkbackend`](internal/sdkbackend) wraps the official
-  [`plaidly-go`](https://github.com/plaidly/plaidly-go) SDK (`v0.4.0+`) for endpoints
-  that are real and stable today — as of BDT-542 (registration/proof-of-work), BDT-223
-  (catalog), and BDT-529 (payment-method policy) landing, that's almost everything.
+  [`plaidly-go`](https://github.com/plaidly/plaidly-go) SDK (`v0.4.0+`, plus the BDT-544
+  credential/webhook-management additions) for endpoints that are real and stable today —
+  as of BDT-542 (registration/proof-of-work), BDT-223 (catalog), BDT-529 (payment-method
+  policy), and BDT-544 (credential rotation/revocation, webhook management) landing,
+  that's everything except `merchant update` (genuinely no server-side endpoint).
 - [`internal/mockbackend`](internal/mockbackend) is an in-memory (optionally
-  file-persisted) fixture store. It now backs only: (a) resource groups with genuinely
-  no real endpoint yet (`merchant update`, `webhook configure`/`test`, `credentials
-  rotate`/`revoke`/`list`), and (b) `store`/`product`/`plan`/`price` when **no API key is
-  configured**, as a local/offline-dev fallback (an agent can still run a full catalog
-  demo without hitting the network or holding a key).
+  file-persisted) fixture store. It now backs only: (a) `merchant update`, the one
+  resource with genuinely no real endpoint, and (b) `store`/`product`/`plan`/`price` when
+  **no API key is configured**, as a local/offline-dev fallback (an agent can still run a
+  full catalog demo without hitting the network or holding a key).
 
 Command construction happens once, in [`internal/cli/app.go`](internal/cli/app.go)
 (`buildApp`), which wires each interface field on the `Backends` struct to either a
@@ -154,22 +155,21 @@ actually used — supplied or generated — is always echoed back as the top-lev
 even if it didn't supply one.
 
 For real, SDK-backed mutating calls that support it (`checkout create` →
-`POST /v1/payment_sessions`, and `store`/`product`/`plan`/`price create` →
-`POST /v1/stores|products|plans|prices`), the key is sent as the `Idempotency-Key` HTTP
-header, matching plaidly-api's convention (merchant-scoped, 24h TTL,
-payload-fingerprinted; replaying the same key with an identical payload returns the
-original resource, the same key with a different payload returns 409 → exit 5 /
-`CONFLICT`). `merchant register` also carries an idempotency key, but as a body field
-(`registration_intent_id`'s sibling `idempotency_key`) rather than a header. Update,
-delete, publish, archive, and select calls do not have a real idempotency mechanism
-server-side today (their `--idempotency-key` value is still generated/echoed in the
-response envelope for uniform scripting, just not sent to the server). See
-`internal/sdkbackend/*.go` and `DEPENDENCIES.md` for exactly which calls send the key
-and how.
+`POST /v1/payment_sessions`, `store`/`product`/`plan`/`price create` →
+`POST /v1/stores|products|plans|prices`, and `credentials rotate`/`revoke`, `webhook
+configure`/`test`), the key is sent as the `Idempotency-Key` HTTP header, matching
+plaidly-api's convention (merchant-scoped, 24h TTL, payload-fingerprinted; replaying the
+same key with an identical payload returns the original resource, the same key with a
+different payload returns 409 → exit 5 / `CONFLICT`). `merchant register` also carries an
+idempotency key, but as a body field (`registration_intent_id`'s sibling
+`idempotency_key`) rather than a header. Update, delete, publish, archive, and select
+calls do not have a real idempotency mechanism server-side today (their
+`--idempotency-key` value is still generated/echoed in the response envelope for uniform
+scripting, just not sent to the server). See `internal/sdkbackend/*.go` and
+`DEPENDENCIES.md` for exactly which calls send the key and how.
 
-Mock-backed mutating commands (`merchant update`, `webhook configure`/`test`,
-`credentials rotate`/`revoke`, and `store`/`product`/`plan`/`price` when no API key is
-configured) implement the same replay/conflict semantics locally
+`merchant update` and `store`/`product`/`plan`/`price` when no API key is configured are
+served by `mockbackend`, which implements the same replay/conflict semantics locally
 (`internal/mockbackend/state.go`), fingerprinting the request payload and returning
 409/`CONFLICT` on a payload mismatch.
 
@@ -193,11 +193,10 @@ falls back to a CLI-generated UUID (still labeled `request_id`) when it doesn't 
 
 ## Mock backend state
 
-Resource groups with no real endpoint at all (`merchant update`, `webhook
-configure`/`test`, `credentials rotate`/`revoke`/`list`), plus `store`/`product`/`plan`/
-`price` whenever no API key is configured (see `DEPENDENCIES.md`), are served by an
-in-memory fixture store seeded with a couple of realistic sample records (a store, a
-product, a plan, a price, a merchant, credentials).
+`merchant update` (no real endpoint at all), plus `store`/`product`/`plan`/`price`
+whenever no API key is configured (see `DEPENDENCIES.md`), are served by an in-memory
+fixture store seeded with a couple of realistic sample records (a store, a product, a
+plan, a price, a merchant).
 
 By default this state is **pure in-memory and resets on every invocation** — each CLI
 process starts from the same seed data. This is deliberate: a stray script run should
