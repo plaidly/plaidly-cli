@@ -83,17 +83,25 @@ type TestWebhookInput struct {
 	IdempotencyKey string
 }
 
+// Credential describes the live status of one of the merchant's two fixed
+// credential slots (api_key or webhook_secret). The real API never exposes a
+// usable credential value here -- only a masked preview and timestamps.
 type Credential struct {
-	ID        string  `json:"id"`
-	Type      string  `json:"type"`
-	CreatedAt string  `json:"created_at"`
-	RotatedAt *string `json:"rotated_at,omitempty"`
-	RevokedAt *string `json:"revoked_at,omitempty"`
+	Type              string `json:"type"`
+	Configured        bool   `json:"configured"`
+	Masked            string `json:"masked,omitempty"`
+	CreatedAt         string `json:"created_at,omitempty"`
+	LastRotatedAt     string `json:"last_rotated_at,omitempty"`
+	PreviousExpiresAt string `json:"previous_expires_at,omitempty"`
 }
 
+// RotatedCredential is returned exactly once, immediately after a rotation:
+// Secret carries the fresh, usable credential value. It is never returned
+// again by any other command.
 type RotatedCredential struct {
-	Credential
-	Secret string `json:"secret"`
+	Type      string `json:"type"`
+	Secret    string `json:"secret"`
+	RotatedAt string `json:"rotated_at"`
 }
 
 type RotateCredentialInput struct {
@@ -103,7 +111,7 @@ type RotateCredentialInput struct {
 
 type RevokeCredentialInput struct {
 	IdempotencyKey string
-	ID             string
+	Type           string
 }
 
 type Store struct {

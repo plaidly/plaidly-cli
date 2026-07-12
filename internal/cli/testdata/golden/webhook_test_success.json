@@ -1,0 +1,10 @@
+{
+  "request_id": "srv-req-webhook-test-1",
+  "idempotency_key": "1dad2574-c22c-471a-a3af-8a94f2b226e4",
+  "data": {
+    "delivered": true,
+    "status_code": 200,
+    "attempted_at": "2026-07-12T20:13:37Z",
+    "message": "ok"
+  }
+}

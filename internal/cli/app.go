@@ -165,8 +165,6 @@ func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 	}
 
 	backends := Backends{
-		Webhook:      mockbackend.NewWebhookAdapter(mockState),
-		Credentials:  mockbackend.NewCredentialsAdapter(mockState),
 		Event:        sdkbackend.NewEventVerifier(),
 		Discovery:    mockbackend.NewDiscoveryAdapter(mockState, cfg.BaseURL),
 		Registration: sdkbackend.NewRegistrationClient(regClient, doer),
@@ -186,6 +184,8 @@ func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 		backends.Product = sdkbackend.NewCatalogItemBackend(sdkClient, doer, "product")
 		backends.Plan = sdkbackend.NewCatalogItemBackend(sdkClient, doer, "plan")
 		backends.Price = sdkbackend.NewPriceBackend(sdkClient, doer)
+		backends.Webhook = sdkbackend.NewWebhookBackend(sdkClient, doer)
+		backends.Credentials = sdkbackend.NewCredentialsBackend(sdkClient, doer)
 	} else {
 		backends.Merchant = apiclient.ComposeMerchant(unauthenticatedMerchantGetter{}, merchantRU)
 		backends.PaymentMethod = apiclient.ComposePaymentMethod(unauthenticatedPaymentMethodLister{}, unauthenticatedPaymentMethodPolicyUpdater{})
@@ -195,6 +195,8 @@ func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 		backends.Product = mockbackend.NewProductAdapter(mockState)
 		backends.Plan = mockbackend.NewPlanAdapter(mockState)
 		backends.Price = mockbackend.NewPriceAdapter(mockState)
+		backends.Webhook = unauthenticatedWebhookBackend{}
+		backends.Credentials = unauthenticatedCredentialsBackend{}
 	}
 
 	app.Backends = backends

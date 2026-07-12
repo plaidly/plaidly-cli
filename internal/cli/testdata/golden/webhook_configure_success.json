@@ -1,0 +1,10 @@
+{
+  "request_id": "srv-req-webhook-update-1",
+  "idempotency_key": "webhook-configure-key-1",
+  "data": {
+    "merchant_id": "merchant_1",
+    "url": "https://example.com/hook",
+    "status": "configured",
+    "updated_at": "2026-07-12T20:13:37Z"
+  }
+}

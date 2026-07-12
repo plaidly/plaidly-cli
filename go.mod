@@ -4,7 +4,7 @@ go 1.26.4
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/plaidly/plaidly-go v0.4.0
+	github.com/plaidly/plaidly-go v0.4.1-0.20260712200547-fe26d0a7e9b7
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/term v0.45.0
 )

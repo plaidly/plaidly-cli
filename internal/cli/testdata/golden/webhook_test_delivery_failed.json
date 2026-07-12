@@ -1,0 +1,10 @@
+{
+  "request_id": "srv-req-webhook-test-1",
+  "idempotency_key": "659e5241-3bb9-43ac-9705-ae469f7fba63",
+  "data": {
+    "delivered": false,
+    "status_code": 500,
+    "attempted_at": "2026-07-12T20:13:37Z",
+    "message": "endpoint returned 500"
+  }
+}

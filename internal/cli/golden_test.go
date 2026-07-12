@@ -98,6 +98,23 @@ type fakeAPI struct {
 
 	registerStatus int
 	registerBody   string
+
+	credStatusStatus int
+	credStatusBody   string
+
+	rotateStatus int
+	rotateBody   string
+
+	revokeStatus int
+	revokeBody   string
+
+	webhookUpdateStatus int
+	webhookUpdateBody   string
+
+	webhookTestStatus int
+	webhookTestBody   string
+
+	lastWebhookIdempotencyKey string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -111,6 +128,11 @@ func newFakeAPI() *fakeAPI {
 		confirmEmailStatus:  200,
 		powStatus:           200,
 		registerStatus:      201,
+		credStatusStatus:    200,
+		rotateStatus:        200,
+		revokeStatus:        200,
+		webhookUpdateStatus: 200,
+		webhookTestStatus:   200,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/me", func(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +185,35 @@ func newFakeAPI() *fakeAPI {
 		w.Header().Set("X-Request-Id", "srv-req-register-1")
 		w.WriteHeader(f.registerStatus)
 		_, _ = w.Write([]byte(f.registerBody))
+	})
+	mux.HandleFunc("/v1/me/credentials", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "srv-req-cred-status-1")
+		w.WriteHeader(f.credStatusStatus)
+		_, _ = w.Write([]byte(f.credStatusBody))
+	})
+	mux.HandleFunc("/v1/me/credentials/rotate", func(w http.ResponseWriter, r *http.Request) {
+		f.lastIdempotencyKey = r.Header.Get("Idempotency-Key")
+		w.Header().Set("X-Request-Id", "srv-req-cred-rotate-1")
+		w.WriteHeader(f.rotateStatus)
+		_, _ = w.Write([]byte(f.rotateBody))
+	})
+	mux.HandleFunc("/v1/me/credentials/revoke", func(w http.ResponseWriter, r *http.Request) {
+		f.lastIdempotencyKey = r.Header.Get("Idempotency-Key")
+		w.Header().Set("X-Request-Id", "srv-req-cred-revoke-1")
+		w.WriteHeader(f.revokeStatus)
+		_, _ = w.Write([]byte(f.revokeBody))
+	})
+	mux.HandleFunc("/v1/me/webhook", func(w http.ResponseWriter, r *http.Request) {
+		f.lastWebhookIdempotencyKey = r.Header.Get("Idempotency-Key")
+		w.Header().Set("X-Request-Id", "srv-req-webhook-update-1")
+		w.WriteHeader(f.webhookUpdateStatus)
+		_, _ = w.Write([]byte(f.webhookUpdateBody))
+	})
+	mux.HandleFunc("/v1/me/webhook/test", func(w http.ResponseWriter, r *http.Request) {
+		f.lastWebhookIdempotencyKey = r.Header.Get("Idempotency-Key")
+		w.Header().Set("X-Request-Id", "srv-req-webhook-test-1")
+		w.WriteHeader(f.webhookTestStatus)
+		_, _ = w.Write([]byte(f.webhookTestBody))
 	})
 	f.srv = httptest.NewServer(mux)
 	return f
@@ -348,8 +399,13 @@ func TestValidationError_CredentialsRotateBadType(t *testing.T) {
 }
 
 func TestCredentialsRotate_TTYRefusal(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.rotateBody = `{"id":"merchant_1","name":"Acme","created_at":"2026-01-01T00:00:00Z","api_key":"sk_should_not_appear_on_tty"}`
+
 	t.Setenv("PLAIDLY_CLI_FORCE_TTY", "1")
-	stdout, stderr, code := runCLI(t, []string{"credentials", "rotate", "--type", "api_key"}, "")
+	args := append(baseArgs(f, "test-key"), "credentials", "rotate", "--type", "api_key")
+	stdout, stderr, code := runCLI(t, args, "")
 	assertExitCode(t, 2, code)
 	if !strings.Contains(stderr, "refusing to print") {
 		t.Errorf("expected stderr warning about refusing to print a secret, got: %q", stderr)
@@ -358,8 +414,16 @@ func TestCredentialsRotate_TTYRefusal(t *testing.T) {
 }
 
 func TestCredentialsRotate_PipedSuccess(t *testing.T) {
-	stdout, _, code := runCLI(t, []string{"credentials", "rotate", "--type", "api_key", "--idempotency-key", "rotate-key-1"}, "")
+	f := newFakeAPI()
+	defer f.Close()
+	f.rotateBody = `{"id":"merchant_1","name":"Acme","created_at":"2026-01-01T00:00:00Z","api_key":"sk_fresh_value"}`
+
+	args := append(baseArgs(f, "test-key"), "credentials", "rotate", "--type", "api_key", "--idempotency-key", "rotate-key-1")
+	stdout, _, code := runCLI(t, args, "")
 	assertExitCode(t, 0, code)
+	if f.lastIdempotencyKey != "rotate-key-1" {
+		t.Errorf("Idempotency-Key header = %q, want rotate-key-1", f.lastIdempotencyKey)
+	}
 	var env struct {
 		Data struct {
 			Secret string `json:"secret"`
@@ -369,12 +433,109 @@ func TestCredentialsRotate_PipedSuccess(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		t.Fatalf("parse rotate output: %v", err)
 	}
-	if env.Data.Secret == "" {
-		t.Fatal("expected a non-empty one-time secret when stdout is not a terminal")
+	if env.Data.Secret != "sk_fresh_value" {
+		t.Fatalf("secret = %q, want sk_fresh_value", env.Data.Secret)
 	}
 	if env.Data.Type != "api_key" {
 		t.Fatalf("type = %q, want api_key", env.Data.Type)
 	}
+}
+
+func TestCredentialsRotate_NoAPIKeyIsAuthError(t *testing.T) {
+	stdout, _, code := runCLI(t, []string{"credentials", "rotate", "--type", "api_key"}, "")
+	assertExitCode(t, 3, code)
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, stdout)
+	}
+	if env.Error.Code != "AUTH_ERROR" {
+		t.Errorf("error.code = %q, want AUTH_ERROR", env.Error.Code)
+	}
+}
+
+func TestCredentialsRevokeReal_Success(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.revokeBody = `{"id":"merchant_1","name":"Acme","created_at":"2026-01-01T00:00:00Z"}`
+	f.credStatusBody = `{"api_key_prefix":"plaidly_sk_live_...a1b2","sandbox":true,"webhook_secret_configured":false,"created_at":"2026-01-01T00:00:00Z"}`
+
+	args := append(baseArgs(f, "test-key"), "credentials", "revoke", "--type", "api_key", "--idempotency-key", "revoke-key-1")
+	stdout, _, code := runCLI(t, args, "")
+	assertExitCode(t, 0, code)
+	if f.lastIdempotencyKey != "revoke-key-1" {
+		t.Errorf("Idempotency-Key header = %q, want revoke-key-1", f.lastIdempotencyKey)
+	}
+	assertGolden(t, "credentials_revoke_success.json", stdout)
+}
+
+func TestCredentialsListReal_Success(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.credStatusBody = `{"api_key_prefix":"plaidly_sk_live_...a1b2","api_key_created_at":"2026-01-01T00:00:00Z","sandbox":true,"webhook_secret_configured":true,"webhook_secret_mask":"plaidly_whsec_...c3d4","webhook_secret_last_rotated_at":"2026-02-01T00:00:00Z","created_at":"2026-01-01T00:00:00Z"}`
+
+	args := append(baseArgs(f, "test-key"), "credentials", "list")
+	stdout, _, code := runCLI(t, args, "")
+	assertExitCode(t, 0, code)
+	if strings.Contains(stdout, "plaidly_sk_live_...a1b2") == false {
+		t.Errorf("expected masked api key prefix in output: %s", stdout)
+	}
+	assertGolden(t, "credentials_list_success.json", stdout)
+}
+
+func TestWebhookConfigureReal_Success(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.webhookUpdateBody = `{"id":"merchant_1","name":"Acme","created_at":"2026-01-01T00:00:00Z","webhook_url":"https://example.com/hook"}`
+
+	args := append(baseArgs(f, "test-key"), "webhook", "configure", "--url", "https://example.com/hook", "--idempotency-key", "webhook-configure-key-1")
+	stdout, _, code := runCLI(t, args, "")
+	assertExitCode(t, 0, code)
+	if f.lastWebhookIdempotencyKey != "webhook-configure-key-1" {
+		t.Errorf("Idempotency-Key header = %q, want webhook-configure-key-1", f.lastWebhookIdempotencyKey)
+	}
+	assertGolden(t, "webhook_configure_success.json", stdout)
+}
+
+func TestWebhookConfigureReal_NoAPIKeyIsAuthError(t *testing.T) {
+	stdout, _, code := runCLI(t, []string{"webhook", "configure", "--url", "https://example.com/hook"}, "")
+	assertExitCode(t, 3, code)
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, stdout)
+	}
+	if env.Error.Code != "AUTH_ERROR" {
+		t.Errorf("error.code = %q, want AUTH_ERROR", env.Error.Code)
+	}
+}
+
+func TestWebhookTestReal_Success(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.webhookTestBody = `{"delivered":true,"status_code":200,"message":"ok"}`
+
+	args := append(baseArgs(f, "test-key"), "webhook", "test")
+	stdout, _, code := runCLI(t, args, "")
+	assertExitCode(t, 0, code)
+	assertGolden(t, "webhook_test_success.json", stdout)
+}
+
+func TestWebhookTestReal_DeliveryFailed(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.webhookTestBody = `{"delivered":false,"status_code":500,"message":"endpoint returned 500"}`
+
+	args := append(baseArgs(f, "test-key"), "webhook", "test")
+	stdout, _, code := runCLI(t, args, "")
+	assertExitCode(t, 0, code)
+	assertGolden(t, "webhook_test_delivery_failed.json", stdout)
 }
 
 func TestConfigExport(t *testing.T) {
