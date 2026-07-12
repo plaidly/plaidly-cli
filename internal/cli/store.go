@@ -12,7 +12,7 @@ import (
 func newStoreCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "store",
-		Short: "Manage merchant storefronts (mock: BDT-223 not yet live)",
+		Short: "Manage merchant storefronts (real when authenticated, mock fallback otherwise)",
 	}
 	cmd.AddCommand(newStoreCreateCmd(app))
 	cmd.AddCommand(newStoreGetCmd(app))
@@ -23,7 +23,7 @@ func newStoreCmd(app *App) *cobra.Command {
 }
 
 func newStoreCreateCmd(app *App) *cobra.Command {
-	var name, displayName, returnURL, locale, metadataJSON, brandingJSON string
+	var name, slug, description, displayName, returnURL, locale, metadataJSON, brandingJSON string
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a storefront",
@@ -43,6 +43,8 @@ func newStoreCreateCmd(app *App) *cobra.Command {
 			s, meta, err := app.Backends.Store.Create(ctx, apiclient.CreateStoreInput{
 				IdempotencyKey: key,
 				Name:           name,
+				Slug:           slug,
+				Description:    description,
 				DisplayName:    displayName,
 				ReturnURL:      returnURL,
 				Locale:         locale,
@@ -56,11 +58,13 @@ func newStoreCreateCmd(app *App) *cobra.Command {
 		})
 	}
 	cmd.Flags().StringVar(&name, "name", "", "store name")
-	cmd.Flags().StringVar(&displayName, "display-name", "", "store display name")
-	cmd.Flags().StringVar(&returnURL, "return-url", "", "buyer return URL after checkout")
-	cmd.Flags().StringVar(&locale, "locale", "", "store locale, e.g. en-US")
+	cmd.Flags().StringVar(&slug, "slug", "", "URL-safe store slug (real backend: derived from --name when omitted)")
+	cmd.Flags().StringVar(&description, "description", "", "store description")
+	cmd.Flags().StringVar(&displayName, "display-name", "", "store display name (mock backend only: no real API field)")
+	cmd.Flags().StringVar(&returnURL, "return-url", "", "buyer return URL after checkout (mock backend only: no real API field)")
+	cmd.Flags().StringVar(&locale, "locale", "", "store locale, e.g. en-US (mock backend only: no real API field)")
 	cmd.Flags().StringVar(&metadataJSON, "metadata", "", "arbitrary metadata as a JSON object")
-	cmd.Flags().StringVar(&brandingJSON, "branding", "", "branding fields as a JSON object")
+	cmd.Flags().StringVar(&brandingJSON, "branding", "", "branding fields as a JSON object (mock backend only: no real API field)")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }
@@ -83,7 +87,7 @@ func newStoreGetCmd(app *App) *cobra.Command {
 }
 
 func newStoreUpdateCmd(app *App) *cobra.Command {
-	var id, name, displayName, returnURL, locale, metadataJSON, brandingJSON string
+	var id, name, slug, description, displayName, returnURL, locale, metadataJSON, brandingJSON string
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Update a storefront",
@@ -101,6 +105,12 @@ func newStoreUpdateCmd(app *App) *cobra.Command {
 		in := apiclient.UpdateStoreInput{ID: id, Metadata: metadata, Branding: branding}
 		if cmd.Flags().Changed("name") {
 			in.Name = &name
+		}
+		if cmd.Flags().Changed("slug") {
+			in.Slug = &slug
+		}
+		if cmd.Flags().Changed("description") {
+			in.Description = &description
 		}
 		if cmd.Flags().Changed("display-name") {
 			in.DisplayName = &displayName
@@ -123,11 +133,13 @@ func newStoreUpdateCmd(app *App) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&id, "id", "", "store ID")
 	cmd.Flags().StringVar(&name, "name", "", "new store name")
-	cmd.Flags().StringVar(&displayName, "display-name", "", "new display name")
-	cmd.Flags().StringVar(&returnURL, "return-url", "", "new return URL")
-	cmd.Flags().StringVar(&locale, "locale", "", "new locale")
+	cmd.Flags().StringVar(&slug, "slug", "", "new URL-safe store slug")
+	cmd.Flags().StringVar(&description, "description", "", "new store description")
+	cmd.Flags().StringVar(&displayName, "display-name", "", "new display name (mock backend only: no real API field)")
+	cmd.Flags().StringVar(&returnURL, "return-url", "", "new return URL (mock backend only: no real API field)")
+	cmd.Flags().StringVar(&locale, "locale", "", "new locale (mock backend only: no real API field)")
 	cmd.Flags().StringVar(&metadataJSON, "metadata", "", "replacement metadata as a JSON object")
-	cmd.Flags().StringVar(&brandingJSON, "branding", "", "replacement branding as a JSON object")
+	cmd.Flags().StringVar(&brandingJSON, "branding", "", "replacement branding as a JSON object (mock backend only: no real API field)")
 	_ = cmd.MarkFlagRequired("id")
 	return cmd
 }

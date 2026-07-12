@@ -12,7 +12,7 @@ import (
 func newPriceCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "price",
-		Short: "Manage prices for catalog products/plans (mock: BDT-223 not yet live)",
+		Short: "Manage prices for catalog plans (real when authenticated, mock fallback otherwise; --product-id is a PLAN id, see DEPENDENCIES.md)",
 	}
 	cmd.AddCommand(newPriceCreateCmd(app))
 	cmd.AddCommand(newPriceGetCmd(app))
@@ -66,11 +66,11 @@ func newPriceCreateCmd(app *App) *cobra.Command {
 			return p, meta, nil
 		})
 	}
-	cmd.Flags().StringVar(&productID, "product-id", "", "owning product or plan ID")
-	cmd.Flags().Float64Var(&amount, "amount", 0, "price amount")
+	cmd.Flags().StringVar(&productID, "product-id", "", "owning plan ID (real backend: prices belong to a PLAN, not a product)")
+	cmd.Flags().Float64Var(&amount, "amount", 0, "price amount (real backend: integer amount in the token's smallest subunit, e.g. 1000000 for 1.00 USDC at 6 decimals)")
 	cmd.Flags().StringVar(&currency, "currency", "", "currency/token symbol, e.g. USDC")
-	cmd.Flags().StringVar(&duration, "duration", "", "ISO-8601 duration for subscriptions, e.g. P30D")
-	cmd.Flags().StringVar(&availability, "availability", "sandbox", "sandbox or production")
+	cmd.Flags().StringVar(&duration, "duration", "", "ISO-8601 duration for subscriptions, e.g. P30D (mock backend only: no real API field)")
+	cmd.Flags().StringVar(&availability, "availability", "sandbox", "sandbox or production (mock backend only: real backend derives this from the merchant's own sandbox flag)")
 	cmd.Flags().StringSliceVar(&chains, "asset-chain", nil, "accepted asset chain(s), aligned by index with --asset-token/--asset-network")
 	cmd.Flags().StringSliceVar(&tokens, "asset-token", nil, "accepted asset token(s)")
 	cmd.Flags().StringSliceVar(&networks, "asset-network", nil, "accepted asset network(s)")
@@ -134,10 +134,10 @@ func newPriceUpdateCmd(app *App) *cobra.Command {
 		})
 	}
 	cmd.Flags().StringVar(&id, "id", "", "price ID")
-	cmd.Flags().Float64Var(&amount, "amount", 0, "new amount")
+	cmd.Flags().Float64Var(&amount, "amount", 0, "new amount (real backend: integer amount in the token's smallest subunit)")
 	cmd.Flags().StringVar(&currency, "currency", "", "new currency/token symbol")
-	cmd.Flags().StringVar(&duration, "duration", "", "new ISO-8601 duration")
-	cmd.Flags().StringVar(&availability, "availability", "", "new availability: sandbox or production")
+	cmd.Flags().StringVar(&duration, "duration", "", "new ISO-8601 duration (mock backend only: no real API field)")
+	cmd.Flags().StringVar(&availability, "availability", "", "new availability: sandbox or production (mock backend only)")
 	cmd.Flags().StringSliceVar(&chains, "asset-chain", nil, "replacement accepted asset chain(s)")
 	cmd.Flags().StringSliceVar(&tokens, "asset-token", nil, "replacement accepted asset token(s)")
 	cmd.Flags().StringSliceVar(&networks, "asset-network", nil, "replacement accepted asset network(s)")

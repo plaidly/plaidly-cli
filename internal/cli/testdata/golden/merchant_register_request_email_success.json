@@ -1,0 +1,7 @@
+{
+  "request_id": "srv-req-req-email-1",
+  "data": {
+    "registration_intent_id": "intent_e2e_1",
+    "expires_at": "2026-01-01T00:15:00Z"
+  }
+}

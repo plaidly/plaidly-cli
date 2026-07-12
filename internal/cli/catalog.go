@@ -37,10 +37,10 @@ func newCatalogCmd(app *App, use, short string, pick catalogClientPicker) *cobra
 }
 
 func newCatalogCreateCmd(app *App, pick catalogClientPicker) *cobra.Command {
-	var storeID, name, description, fulfillmentType, metadataJSON string
+	var storeID, name, slug, description, fulfillmentType, metadataJSON string
 	cmd := &cobra.Command{
 		Use:   "create",
-		Short: "Create a catalog item under a store",
+		Short: "Create a catalog item under a store (plan: --store-id is the owning PRODUCT id)",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -54,6 +54,7 @@ func newCatalogCreateCmd(app *App, pick catalogClientPicker) *cobra.Command {
 				IdempotencyKey:  key,
 				StoreID:         storeID,
 				Name:            name,
+				Slug:            slug,
 				Description:     description,
 				FulfillmentType: fulfillmentType,
 				Metadata:        metadata,
@@ -64,10 +65,11 @@ func newCatalogCreateCmd(app *App, pick catalogClientPicker) *cobra.Command {
 			return item, meta, nil
 		})
 	}
-	cmd.Flags().StringVar(&storeID, "store-id", "", "owning store ID")
+	cmd.Flags().StringVar(&storeID, "store-id", "", "owning store ID (plan: the owning PRODUCT id, not a store id)")
 	cmd.Flags().StringVar(&name, "name", "", "item name")
-	cmd.Flags().StringVar(&description, "description", "", "item description")
-	cmd.Flags().StringVar(&fulfillmentType, "fulfillment-type", "", "fulfillment type, e.g. provisioned_resource or subscription")
+	cmd.Flags().StringVar(&slug, "slug", "", "URL-safe item slug (real backend: derived from --name when omitted)")
+	cmd.Flags().StringVar(&description, "description", "", "item description (plan: mock backend only, no real API field)")
+	cmd.Flags().StringVar(&fulfillmentType, "fulfillment-type", "", "fulfillment type, e.g. provisioned_resource or subscription (product only; ignored for plan)")
 	cmd.Flags().StringVar(&metadataJSON, "metadata", "", "arbitrary metadata as a JSON object")
 	_ = cmd.MarkFlagRequired("store-id")
 	_ = cmd.MarkFlagRequired("name")
@@ -92,7 +94,7 @@ func newCatalogGetCmd(app *App, pick catalogClientPicker) *cobra.Command {
 }
 
 func newCatalogUpdateCmd(app *App, pick catalogClientPicker) *cobra.Command {
-	var id, name, description, fulfillmentType, metadataJSON string
+	var id, name, slug, description, fulfillmentType, metadataJSON string
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Update a catalog item",
@@ -106,6 +108,9 @@ func newCatalogUpdateCmd(app *App, pick catalogClientPicker) *cobra.Command {
 		in := apiclient.UpdateCatalogItemInput{ID: id, Metadata: metadata}
 		if cmd.Flags().Changed("name") {
 			in.Name = &name
+		}
+		if cmd.Flags().Changed("slug") {
+			in.Slug = &slug
 		}
 		if cmd.Flags().Changed("description") {
 			in.Description = &description
@@ -125,8 +130,9 @@ func newCatalogUpdateCmd(app *App, pick catalogClientPicker) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&id, "id", "", "item ID")
 	cmd.Flags().StringVar(&name, "name", "", "new name")
-	cmd.Flags().StringVar(&description, "description", "", "new description")
-	cmd.Flags().StringVar(&fulfillmentType, "fulfillment-type", "", "new fulfillment type")
+	cmd.Flags().StringVar(&slug, "slug", "", "new URL-safe item slug")
+	cmd.Flags().StringVar(&description, "description", "", "new description (plan: mock backend only, no real API field)")
+	cmd.Flags().StringVar(&fulfillmentType, "fulfillment-type", "", "new fulfillment type (product only; ignored for plan)")
 	cmd.Flags().StringVar(&metadataJSON, "metadata", "", "replacement metadata as a JSON object")
 	_ = cmd.MarkFlagRequired("id")
 	return cmd
@@ -169,7 +175,7 @@ func newCatalogListCmd(app *App, pick catalogClientPicker) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&storeID, "store-id", "", "filter by owning store ID")
+	cmd.Flags().StringVar(&storeID, "store-id", "", "filter by owning store ID (plan: the owning PRODUCT id, not a store id)")
 	return cmd
 }
 

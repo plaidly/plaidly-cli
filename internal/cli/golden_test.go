@@ -80,6 +80,24 @@ type fakeAPI struct {
 
 	getSessionStatus int
 	getSessionBody   string
+
+	selectMethodStatus int
+	selectMethodBody   string
+
+	policyUpdateStatus int
+	policyUpdateBody   string
+
+	requestEmailStatus int
+	requestEmailBody   string
+
+	confirmEmailStatus int
+	confirmEmailBody   string
+
+	powStatus int
+	powBody   string
+
+	registerStatus int
+	registerBody   string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -87,12 +105,23 @@ func newFakeAPI() *fakeAPI {
 		getMeStatus:         200,
 		createSessionStatus: 201,
 		getSessionStatus:    200,
+		selectMethodStatus:  200,
+		policyUpdateStatus:  200,
+		requestEmailStatus:  200,
+		confirmEmailStatus:  200,
+		powStatus:           200,
+		registerStatus:      201,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/me", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Request-Id", "srv-req-me-1")
 		w.WriteHeader(f.getMeStatus)
 		_, _ = w.Write([]byte(f.getMeBody))
+	})
+	mux.HandleFunc("/v1/me/payment_method_policy", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "srv-req-policy-1")
+		w.WriteHeader(f.policyUpdateStatus)
+		_, _ = w.Write([]byte(f.policyUpdateBody))
 	})
 	mux.HandleFunc("/v1/payment_sessions", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -105,9 +134,35 @@ func newFakeAPI() *fakeAPI {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	})
 	mux.HandleFunc("/v1/payment_sessions/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/select_method") {
+			w.Header().Set("X-Request-Id", "srv-req-select-1")
+			w.WriteHeader(f.selectMethodStatus)
+			_, _ = w.Write([]byte(f.selectMethodBody))
+			return
+		}
 		w.Header().Set("X-Request-Id", "srv-req-get-1")
 		w.WriteHeader(f.getSessionStatus)
 		_, _ = w.Write([]byte(f.getSessionBody))
+	})
+	mux.HandleFunc("/v1/merchants/email-verification", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "srv-req-req-email-1")
+		w.WriteHeader(f.requestEmailStatus)
+		_, _ = w.Write([]byte(f.requestEmailBody))
+	})
+	mux.HandleFunc("/v1/merchants/email-verification/confirm", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "srv-req-confirm-email-1")
+		w.WriteHeader(f.confirmEmailStatus)
+		_, _ = w.Write([]byte(f.confirmEmailBody))
+	})
+	mux.HandleFunc("/v1/merchants/registration-proof-of-work", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "srv-req-pow-1")
+		w.WriteHeader(f.powStatus)
+		_, _ = w.Write([]byte(f.powBody))
+	})
+	mux.HandleFunc("/v1/merchants", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "srv-req-register-1")
+		w.WriteHeader(f.registerStatus)
+		_, _ = w.Write([]byte(f.registerBody))
 	})
 	f.srv = httptest.NewServer(mux)
 	return f
@@ -419,6 +474,92 @@ func computeTestSignature(t *testing.T, payload, secret string) string {
 	mac.Write([]byte("."))
 	mac.Write([]byte(payload))
 	return fmt.Sprintf("t=%s,v1=%s", ts, hex.EncodeToString(mac.Sum(nil)))
+}
+
+func TestCheckoutSelectReal_Success(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.selectMethodBody = `{"session_id":"sess_1","merchant_id":"merchant_1","address":"0xDEADBEEF","status":"pending","expected_amount":10.5,"received_amount":0,"created_at":"2026-01-01T00:00:00Z","expires_at":"2026-01-01T00:15:00Z","updated_at":"2026-01-01T00:00:00Z","demo":false,"metadata":{},"paymentMethod":{"chain":"ethereum","token":"USDC","network":"mainnet","methodID":0}}`
+
+	args := append(baseArgs(f, "test-key"),
+		"checkout", "select",
+		"--checkout-id", "sess_1",
+		"--chain", "ethereum",
+		"--token", "USDC",
+		"--network", "mainnet",
+	)
+	stdout, _, code := runCLI(t, args, "")
+	assertExitCode(t, 0, code)
+	assertGolden(t, "checkout_select_success.json", stdout)
+}
+
+func TestCheckoutSelectReal_NoAPIKeyIsAuthError(t *testing.T) {
+	stdout, _, code := runCLI(t, []string{
+		"checkout", "select",
+		"--checkout-id", "sess_1",
+		"--chain", "ethereum",
+		"--token", "USDC",
+		"--network", "mainnet",
+	}, "")
+	assertExitCode(t, 3, code)
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("output is not valid JSON: %v\n%s", err, stdout)
+	}
+	if env.Error.Code != "AUTH_ERROR" {
+		t.Errorf("error.code = %q, want AUTH_ERROR", env.Error.Code)
+	}
+}
+
+func TestPaymentMethodPolicyUpdateReal_Success(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.policyUpdateBody = `{"environment":"sandbox","version":2,"updated_at":"2026-01-01T00:00:00Z","entries":[{"chain":"solana","network":"mainnet","token":"USDC","kind":"spl","enabled":true,"eligible":true,"effective":true}]}`
+
+	args := append(baseArgs(f, "test-key"),
+		"payment-method", "policy-update",
+		"--enable-chain", "solana",
+		"--enable-token", "USDC",
+		"--enable-network", "mainnet",
+	)
+	stdout, _, code := runCLI(t, args, "")
+	assertExitCode(t, 0, code)
+	assertGolden(t, "payment_method_policy_update_success.json", stdout)
+}
+
+func TestMerchantRegistrationFlow_EndToEnd(t *testing.T) {
+	f := newFakeAPI()
+	defer f.Close()
+	f.requestEmailBody = `{"registration_intent_id":"intent_e2e_1","expires_at":"2026-01-01T00:15:00Z"}`
+	f.confirmEmailBody = `{"registration_intent_id":"intent_e2e_1","verified":true}`
+	f.powBody = `{"required":true,"algorithm_version":"sha256-leading-zero-bits-v1","challenge":"e2e-challenge","challenge_id":"chal_e2e_1","difficulty":4,"expires_at":"2026-01-01T00:15:00Z"}`
+	f.registerBody = `{"id":"merchant_e2e_1","name":"E2E Merchant","created_at":"2026-01-01T00:00:00Z","api_key":"sk_sandbox_e2e","webhook_secret":"whsec_e2e","sandbox":true}`
+
+	base := []string{"--base-url", f.srv.URL}
+
+	stdout1, _, code1 := runCLI(t, append(append([]string{}, base...), "merchant", "register-request-email", "--email", "agent@example.com"), "")
+	assertExitCode(t, 0, code1)
+	assertGolden(t, "merchant_register_request_email_success.json", stdout1)
+
+	stdout2, _, code2 := runCLI(t, append(append([]string{}, base...), "merchant", "register-confirm-email", "--registration-intent-id", "intent_e2e_1", "--code", "123456"), "")
+	assertExitCode(t, 0, code2)
+	assertGolden(t, "merchant_register_confirm_email_success.json", stdout2)
+
+	stdout3, _, code3 := runCLI(t, append(append([]string{}, base...), "merchant", "register", "--name", "E2E Merchant", "--registration-intent-id", "intent_e2e_1", "--idempotency-key", "register-key-1"), "")
+	assertExitCode(t, 0, code3)
+	if !strings.Contains(stdout3, "sk_sandbox_e2e") {
+		t.Errorf("register output should include the one-time api_key when piped: %s", stdout3)
+	}
+}
+
+func TestMerchantRegister_MissingIntentID(t *testing.T) {
+	stdout, _, code := runCLI(t, []string{"merchant", "register", "--name", "No Intent"}, "")
+	assertExitCode(t, 7, code)
+	assertGoldenErrorShape(t, "merchant_register_missing_intent.json", stdout, "VALIDATION_ERROR", 422)
 }
 
 func TestExitCode_Timeout(t *testing.T) {

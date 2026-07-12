@@ -1,0 +1,7 @@
+{
+  "request_id": "srv-req-confirm-email-1",
+  "data": {
+    "registration_intent_id": "intent_e2e_1",
+    "verified": true
+  }
+}

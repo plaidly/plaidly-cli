@@ -39,6 +39,8 @@ func (b *Backend) createStore(ctx context.Context, in apiclient.CreateStoreInput
 			ID:          id,
 			MerchantID:  merchantIDOrSeed(b),
 			Name:        in.Name,
+			Slug:        in.Slug,
+			Description: in.Description,
 			DisplayName: in.DisplayName,
 			Branding:    in.Branding,
 			ReturnURL:   in.ReturnURL,
@@ -75,6 +77,12 @@ func (b *Backend) updateStore(ctx context.Context, in apiclient.UpdateStoreInput
 		}
 		if in.Name != nil {
 			store.Name = *in.Name
+		}
+		if in.Slug != nil {
+			store.Slug = *in.Slug
+		}
+		if in.Description != nil {
+			store.Description = *in.Description
 		}
 		if in.DisplayName != nil {
 			store.DisplayName = *in.DisplayName

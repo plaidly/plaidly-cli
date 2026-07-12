@@ -5,119 +5,99 @@ mock command to real once its API ships, change the relevant line there (and add
 matching `sdkbackend` implementation) — no command-layer (`internal/cli/*.go`) changes
 are needed, since commands only depend on the small interfaces in `internal/apiclient`.
 
+As of `plaidly-go` v0.4.0 (BDT-542 registration/PoW, BDT-223 catalog, BDT-529 payment
+policy, and the corrected checkout-intent contract all landed), almost everything below
+is real. `mockbackend` is now only the fallback path when no API key is configured
+(`store`/`product`/`plan`/`price`, matching the pre-existing pattern already used by
+`merchant get`/`payment-method list`/`checkout create`/`checkout get`/`wallet`) plus the
+handful of commands that genuinely have no real endpoint at all (`merchant update`,
+`webhook configure`/`test`, `credentials rotate`/`revoke`/`list`).
+
 | Command | Status | Notes |
 |---|---|---|
-| `discover` | MOCK | No stable discovery endpoint exists in plaidly-api today. Returns a canned document (`openapi_url`, `base_url`, `auth_scheme`, `environments`, `docs_url`). **Real endpoint needed:** a `GET /.well-known/plaidly` or `GET /v1/discovery` (or similar) serving this shape — not scoped to BDT-542/BDT-223, needs its own ticket. |
-| `merchant register` | MOCK | Current `plaidly-go` `Client.RegisterMerchant` / `POST /v1/merchants` is the OLD shape and is about to be redesigned by **BDT-542** (idempotent sandbox registration, one-time secret return, richer `Merchant` fields). Intentionally not wired to avoid building against a contract that's about to change. **Unblocked by:** BDT-542. |
-| `merchant get` | REAL | `GetMe` → `GET /v1/me`. Stable today. **Caveat:** the current `plaidlyapi.Merchant` struct's wire format includes a non-optional `api_key` field (and an optional `webhook_secret`) even on plain reads — this looks like a pre-existing minor secret-exposure quirk in the live API, not something introduced by this CLI. `internal/sdkbackend/merchant.go`'s `convertMerchant` deliberately does **not** copy `ApiKey`/`WebhookSecret` into the CLI's output, so `merchant get` never surfaces a secret even though the SDK struct currently carries one. `environment`, `status`, and `updated_at` are not part of the current `Merchant` shape either, so they render as empty strings until BDT-542 adds them. |
-| `merchant update` | MOCK | No update endpoint exists today. **Unblocked by:** BDT-542. |
-| `webhook configure` | MOCK | No standalone webhook-configuration endpoint exists (today `webhook_url` is only set at merchant creation). **Unblocked by:** BDT-542. |
-| `webhook test` | MOCK | No test-delivery endpoint exists. **Unblocked by:** BDT-542. |
-| `credentials rotate` | MOCK | No credential-lifecycle endpoints exist. **Unblocked by:** BDT-542. |
-| `credentials revoke` | MOCK | Same as above. **Unblocked by:** BDT-542. |
-| `credentials list` | MOCK | Same as above. **Unblocked by:** BDT-542. |
-| `store create/get/update/delete/list` | MOCK | Store/catalog resources don't exist server-side yet. **Unblocked by:** BDT-223. |
-| `product create/get/update/delete/list/publish/archive` | MOCK | Same. **Unblocked by:** BDT-223. |
-| `plan create/get/update/delete/list/publish/archive` | MOCK | Same. **Unblocked by:** BDT-223. |
-| `price create/get/update/delete/list/publish/archive` | MOCK | Same. **Unblocked by:** BDT-223. |
-| `payment-method list` | REAL | `ListPaymentMethods` → `GET /v1/payment_methods`. Stable today. |
-| `payment-method policy-update` | MOCK | No acceptance-policy endpoint exists; today payment methods are a merchant-level config with no CLI/API write path. **Unblocked by:** a policy/config ticket not yet filed (adjacent to BDT-542's "merchant config" surface but not explicitly scoped there — flag this gap when BDT-542 is scoped in detail). |
-| `checkout create` | REAL | `CreatePaymentSession` → `POST /v1/payment_sessions`, called via `client.Raw()` (see "Idempotency-Key header injection" below). |
-| `checkout get` | REAL | `GetPaymentSession` → `GET /v1/payment_sessions/{id}`, called via `client.Raw()`. |
-| `checkout select` | MOCK | No payment-rail-selection endpoint exists; today the payment method is fixed at session creation. **Unblocked by:** not scoped in BDT-542 or BDT-223 — needs its own ticket if agent-driven rail switching on an existing session becomes a real product requirement. |
-| `wallet list` | REAL | `ListWallets` → `GET /v1/wallets`. Bonus real command group per the ticket (stable, "wallet/payment-method discovery"). |
-| `wallet get` | REAL | `GetWallet` → `GET /v1/wallets/{id}`. |
-| `event verify` | REAL | Wraps `plaidly.VerifyWebhookAny` (pure local HMAC verification, no network call). Fully real and stable — it's SDK crypto, not an API endpoint. |
-| `config export` | REAL | Local-only: dumps the CLI's own resolved config (base URL, environment, timeout, retries, API key source/presence, mock state mode). No network call, nothing to "unblock." |
+| `discover` | Local, accurate | Not backed by a network call by design — there is still no dedicated discovery endpoint in plaidly-api, but the document it returns (`base_url`, `auth_scheme`, `environments`, `docs_url`) is genuinely correct static metadata about this CLI's own configuration, not a fabricated fixture. Left unconditional (`mockbackend.NewDiscoveryAdapter`, unaffected by API key presence). |
+| `merchant register-request-email` | REAL, unconditional | `RequestEmailVerification` → `POST /v1/merchants/email-verification`. Step 1 of BDT-542 sandbox registration. `security: []` in the OpenAPI spec — works with **no API key configured**, since a fresh merchant doesn't have one yet. Wired via a small always-constructed "registration bootstrap" SDK client (`internal/cli/app.go`, `regClient`) that uses a placeholder API key value the endpoint ignores. |
+| `merchant register-confirm-email` | REAL, unconditional | `ConfirmEmailVerification` → `POST /v1/merchants/email-verification/confirm`. Step 2. Same unconditional wiring as above. |
+| `merchant register` | REAL, unconditional | Step 3. Orchestrates the whole proof-of-work leg internally (see "Registration flow" in `README.md`): calls `RequestRegistrationProofOfWork`, and if `required` is true, solves it locally with `plaidly.SolveProofOfWork` before calling `RegisterMerchant` with the solved `proof_of_work_challenge_id`/`proof_of_work_nonce`. Requires `--registration-intent-id` from the two steps above; omitting it returns a descriptive `VALIDATION_ERROR` (not a generic usage error) explaining the workflow. Implemented in `internal/sdkbackend/merchant.go` (`MerchantRegisterer`). |
+| `merchant get` | REAL | `GetMe` → `GET /v1/me`. `internal/sdkbackend/merchant.go`'s `convertMerchant` still deliberately never copies `ApiKey`/`WebhookSecret` into the output on `get` (only `register` returns them, matching real one-time-secret semantics). `environment` is now populated from the wire `sandbox` boolean when present (`sandbox: true` → `"sandbox"`, `false` → `"production"`); `status`/`updated_at` still aren't part of the real `Merchant` shape and render empty. |
+| `merchant update` | MOCK | **No real endpoint.** The live API has no PATCH/PUT for a merchant's `name`/`email` — only `PUT /v1/me/webhook` exists (a distinct resource, not wired to this command; see `webhook configure` below). Composited in `internal/cli/app.go` via `mixedMerchantRegisterUpdater`: `Register` is real, `Update` stays on `mockbackend.MerchantAdapter`. Genuinely can't be made real without a new server-side endpoint. |
+| `webhook configure` | MOCK | `PUT /v1/me/webhook` (`updateMerchantWebhook`) now exists server-side and could back this — not wired in this pass (out of scope for BDT-545; the task's explicit real-endpoint list was registration/catalog/payment-policy/checkout-select). Flagged as a quick follow-up. |
+| `webhook test` | MOCK | `POST /v1/me/webhook/test` (`testMerchantWebhookDelivery`) also now exists and could back this — same "not in this pass" note as above. |
+| `credentials rotate` | MOCK | No credential-lifecycle endpoints found in the current spec. |
+| `credentials revoke` | MOCK | Same as above. |
+| `credentials list` | MOCK | Same as above. |
+| `store create/get/update/delete/list` | REAL when an API key is configured; MOCK fallback otherwise | `internal/sdkbackend/catalog.go` (`StoreBackend`) against `POST/GET/PATCH/DELETE /v1/stores(/{id})`. **Real fields:** `name`, `slug`, `description`, `metadata`. `slug` is auto-derived from `--name` (lowercased, non-alphanumerics collapsed to `-`) when `--slug` is omitted. **`--display-name`/`--return-url`/`--locale`/`--branding` have no real API counterpart** (BDT-223's `CatalogStore` doesn't model them) — they are accepted by the mock backend only and silently ignored by the real backend; each flag's `--help` text says so. Falls back to `mockbackend.NewStoreAdapter` when no API key is configured (preserves the existing local-demo/offline workflow, matching the `merchant`/`checkout`/`wallet` unauthenticated-stub precedent but with a full mock CRUD store instead of an auth error, since that's what the original scaffold already relied on for `store`/`product`/`plan`/`price`). |
+| `product create/get/update/delete/list/publish/archive` | REAL when authenticated; MOCK fallback otherwise | `CatalogItemBackend` (kind=`product`) against `/v1/products*`. `--store-id` is the owning store id (matches its name here). `--fulfillment-type` is real; `--description` real. |
+| `plan create/get/update/delete/list/publish/archive` | REAL when authenticated; MOCK fallback otherwise | `CatalogItemBackend` (kind=`plan`) against `/v1/plans*`. **`--store-id` is actually the owning PRODUCT id for `plan` commands** (a plan's real parent is a product, not a store — BDT-223 has no store-scoped plan filter) — this reuses the CLI's existing generic `catalogClient`/`--store-id` flag shared verbatim between `product` and `plan` (see `internal/cli/catalog.go`); `--help` on every `plan` subcommand says so explicitly. `--description`/`--fulfillment-type` have no real `CatalogPlan` field and are silently ignored (mock-only). |
+| `price create/get/update/delete/list/publish/archive` | REAL when authenticated; MOCK fallback otherwise | `PriceBackend` against `/v1/prices*`. **`--product-id` is the owning PLAN id** for the real backend (prices belong to plans, not products — same generic-flag-reuse note as `plan` above). **`--amount` is the integer amount in the token's smallest subunit** for the real backend (e.g. `1000000` for 1.00 USDC at 6 decimals), not a decimal amount — the real `amount_subunits` wire field is an opaque integer string and this CLI does not maintain a per-token decimals table to convert it. `--asset-chain`/`--asset-token`/`--asset-network` map to `allowed_payment_methods` (`chain:network:token` identity strings). `--duration`/`--availability` have no real field (mock-only); real `availability` is instead derived on read from the wire `sandbox` boolean. |
+| `payment-method list` | REAL | `ListPaymentMethods` → `GET /v1/payment_methods`. Unchanged. |
+| `payment-method policy-update` | REAL when authenticated; AUTH_ERROR otherwise | `UpdatePaymentMethodPolicy` → `PUT /v1/me/payment_method_policy` (BDT-529). `internal/sdkbackend/paymentmethod.go` (`PaymentMethodPolicyUpdater`). The real request only has an `enabled` list (identities not listed are implicitly disabled) — `--disable-*` flags are accepted for backward-compat CLI shape but have no effect against the real backend (everything not in `--enable-*` is already disabled). Output `enabled`/`disabled` are reconstructed from the response's per-identity `entries[].enabled`. No API key → `AUTH_ERROR` (matches `checkout select` below; no mock fallback, since this never had one historically). |
+| `checkout create` | REAL | `CreatePaymentSession` → `POST /v1/payment_sessions`. **Wire shape changed in plaidly-go v0.4.0**: the raw generated method now takes `(ctx, *CreatePaymentSessionParams, body)` instead of `(ctx, body, reqEditors...)`, and `CreatePaymentSessionParams.IdempotencyKey` replaces the old manual `RequestEditorFn` header injection. `PaymentMethod` on the request body is now `*PaymentMethod` (pointer, since it's mutually exclusive with the new plural `PaymentMethods` multi-method-checkout-intent field — not wired here, single-method create only). |
+| `checkout get` | REAL | `GetPaymentSession` → `GET /v1/payment_sessions/{id}`. Unchanged. |
+| `checkout select` | REAL when authenticated; AUTH_ERROR otherwise | `SelectPaymentMethod` → `POST /v1/payment_sessions/{id}/select_method` (the corrected BDT-528 contract — there never was a `/v1/checkout_intents` resource). `internal/sdkbackend/checkout.go` (`CheckoutSelecter`). No API key → `AUTH_ERROR` (no mock fallback; matches `checkout create`/`get`). |
+| `wallet list` | REAL | `ListWallets` → `GET /v1/wallets`. Unchanged. |
+| `wallet get` | REAL | `GetWallet` → `GET /v1/wallets/{id}`. Unchanged. |
+| `event verify` | REAL | Wraps `plaidly.VerifyWebhookAny` (pure local HMAC verification, no network call). Unchanged. |
+| `config export` | REAL | Local-only, no network call. Unchanged. |
 
-## SDK gap #1: Idempotency-Key header injection
+## Registration bootstrap client has no API-key gate
 
-**Checked, and it works cleanly — no SDK modification needed.** The generated
-`plaidlyapi.Client.CreatePaymentSession(ctx, body, reqEditors ...RequestEditorFn)`
-(in `plaidly-go/generated/plaidlyapi/plaidlyapi.gen.go`) already accepts a variadic
-`RequestEditorFn` per call, on top of the client-level editors installed by
-`plaidly.NewClient`. `internal/sdkbackend/checkout.go` uses `client.Raw()` to call this
-generated method directly (bypassing the high-level `plaidly.Client.CreatePaymentSession`
-wrapper, which doesn't expose a way to pass per-call editors) and injects
-`Idempotency-Key: <key>` via a `RequestEditorFn` closure when an idempotency key is
-present. plaidly-api's own convention (confirmed by grep of
-`plaidly-api/generated/api/server.gen.go` and `plaidly-api/internal/moneyops/controls.go`)
-uses the header name exactly `Idempotency-Key`, merchant-scoped, 24h TTL,
-payload-fingerprinted, matching what this CLI sends.
+`internal/cli/app.go`'s `buildApp` always constructs a `regClient` (`*plaidly.Client`):
+it reuses the real authenticated `sdkClient` when one exists, and otherwise builds a
+throwaway client with a placeholder API-key string purely to satisfy
+`plaidly.NewClient`'s non-empty-key precondition. This is safe because all four
+registration endpoints (`POST /v1/merchants/email-verification`, `.../confirm`,
+`POST /v1/merchants/registration-proof-of-work`, `POST /v1/merchants`) are declared
+`security: []` in the OpenAPI spec — the server does not look at `X-API-Key` for them at
+all. This lets `merchant register-request-email`/`register-confirm-email`/`register` work
+from a completely cold start, which is the entire point of the flow: an agent has no key
+yet when it starts registering.
 
-## SDK gap #2: request-id response header
+## Catalog generic-parent-id flag reuse (`--store-id` / `--product-id`)
 
-**Checked — no server-side response header is set today; the CLI falls back to a
-client-generated UUID, labeled accordingly.** Grepped `plaidly-api/internal/middlewares/`
-(`tracing.go`, `logger.go`, `cors.go`, `recovery.go`, `api_key_auth.go`,
-`docs_basic_auth.go`, `rate_limit.go`, `context.go`) — the only request-correlation
-middleware present is OpenTelemetry span creation (`otelhttp.NewHandler`), which does
-not add an `X-Request-Id` (or similar) response header. `plaidly-api/tests/prod_smoke`
-defensively checks for `X-Request-Id`, `X-Request-ID`, `X-Correlation-Id`,
-`X-Correlation-ID`, `Traceparent`, and `X-Cloud-Trace-Context` on responses, but that's
-smoke-test tolerance for whatever a reverse proxy/CDN might add in front of prod, not
-evidence that plaidly-api itself sets one.
+`internal/cli/catalog.go`'s `newCatalogCmd` builds `product` and `plan` off one shared
+command scaffold with one shared `--store-id` flag, and `internal/cli/price.go` has one
+`--product-id` flag shared by `price create`/`update`/`list`. This predates BDT-223
+landing and was designed around the mock's flat, kind-discriminated `CatalogItem` model.
+The real API has a strict hierarchy (store → product → plan → price) where each level's
+parent-id field name differs (`store_id` on products, `product_id` on plans, `plan_id` on
+prices). Rather than fork the CLI surface into separate flag names per resource (a larger,
+riskier change to already-shipped command names), `internal/sdkbackend/catalog.go` treats
+the shared flag value as "the id of this item's real immediate parent" and every affected
+`--help` string says so explicitly. This is a pragmatic, documented interpretation, not a
+silent behavior change — see the `plan`/`price` rows above.
 
-Given that, `internal/sdkbackend/doer.go` (`extractMeta`) checks the response for
-`X-Request-Id` / `X-Request-ID` first (so it "just works" the moment such a header is
-added server-side, with zero CLI changes) and falls back to a CLI-generated UUIDv4
-when neither header is present, which is the case for every real command today. Every
-`apiclient.Meta` carries a `RequestIDSource` field (`"server"` vs `"client"`) internally
-for this reason, though the JSON envelope itself only ever exposes the single
-`request_id` field per the ticket's contract — scripts should treat `request_id` as an
-opaque correlation value regardless of source, not assume it's always server-authoritative.
+## Proof-of-work solve is synchronous and non-cancellable
 
-**Follow-up:** once plaidly-api adds a real request-ID middleware, no CLI code needs to
-change beyond confirming the exact header name matches what `extractMeta` already checks.
+`plaidly.SolveProofOfWork(challenge, difficultyBits)` (in `plaidly-go`) is a plain
+incrementing-counter loop with no `context.Context` parameter, so `merchant register`'s
+`--timeout` does not preempt it mid-solve — only the surrounding HTTP calls respect the
+deadline. For the difficulty levels plaidly-api issues today this resolves in well under
+a second; if the server ever issues much higher difficulties, this would need an SDK
+change (a cancellable variant) to stay correctly bounded by `--timeout`.
+
+## Idempotency-Key header injection (catalog + checkout create)
+
+`plaidly-go` v0.4.0's generated `Create*` methods (`CreateStore`, `CreateProduct`,
+`CreatePlan`, `CreatePrice`, `CreatePaymentSession`) all now take a typed
+`*Create*Params{IdempotencyKey *string}` argument that oapi-codegen turns into the
+`Idempotency-Key` header — no more manual `RequestEditorFn` closures (the pattern the
+v0.3.0-era `checkout create` wiring used, since removed). Every `sdkbackend` create
+method passes `nil` params when no idempotency key was supplied, and a populated
+`*Params{IdempotencyKey: &key}` otherwise.
+
+## Request-ID response header
+
+Unchanged from the original scaffold: `internal/sdkbackend/doer.go` (`extractMeta`)
+checks `X-Request-Id`/`X-Request-ID` first and falls back to a CLI-generated UUIDv4.
+No plaidly-api commit has added a response header for this yet as far as this CLI's
+tests can tell.
 
 ## Mock backend fixture shapes
 
-Fixture types (`internal/apiclient/types.go`) were designed directly from the BDT-542
-and BDT-223 ticket bodies supplied for this work, not invented independently:
-
-- `Merchant`: `id`, `name`, `email`, `environment` (`sandbox`|`production`),
-  `webhook_url`, `status`, `created_at`, `updated_at`, plus one-time `api_key` /
-  `webhook_secret` fields that are populated **only** on the `register` response (the
-  mock backend clears them before storing, so a subsequent `merchant get` would never
-  echo them back even once BDT-542 lands and this command is rewired to real).
-- `Credential`: `id`, `type` (`api_key`|`webhook_secret`), `created_at`, `rotated_at`,
-  `revoked_at` (nullable). `rotate` returns a new one-time secret value; `list` never
-  includes secret values.
-- `Store`: `id`, `merchant_id`, `name`, `display_name`, `branding` (map), `return_url`,
-  `locale`, `metadata` (map), `created_at`, `updated_at`.
-- `CatalogItem` (backs both `product` and `plan`): `id`, `store_id`, `kind`
-  (`product`|`plan`), `name`, `description`, `fulfillment_type`, `status`
-  (`draft`|`published`|`archived`), `metadata`, `created_at`, `updated_at`, with
-  `publish`/`archive` transitions (archived items cannot be re-published — mirrors a
-  typical catalog lifecycle guard).
-- `Price`: `id`, `product_id`, `amount`, `currency`, `duration` (ISO-8601, e.g.
-  `P30D`), `accepted_assets` (list of `{chain, token, network}`, mirroring the SDK's
-  `PaymentMethod` shape), `availability` (`sandbox`|`production`), `status`,
-  `created_at`, `updated_at`.
-
-## Follow-up once BDT-542 / BDT-223 land
-
-1. **BDT-542 lands:**
-   - `internal/sdkbackend/merchant.go`: add `Register`/`Update` methods calling the new
-     endpoints; in `internal/cli/app.go`, replace `mockbackend.NewMerchantAdapter(...)`
-     (currently the `merchantRU` half of `apiclient.ComposeMerchant`) with the new real
-     implementation, and drop the composite entirely once `Get` and `Register`/`Update`
-     are all real.
-   - Add `sdkbackend` implementations for `WebhookClient` and `CredentialsClient`; swap
-     `mockbackend.NewWebhookAdapter` / `mockbackend.NewCredentialsAdapter` in
-     `app.go`.
-   - Re-verify the one-time-secret shape (`api_key`/`webhook_secret` only on register,
-     never on get/update) still matches what the mock assumed; adjust
-     `internal/apiclient/types.go` if the real field names differ.
-2. **BDT-223 lands:**
-   - Add `sdkbackend` implementations for `StoreClient`, `ProductClient`, `PlanClient`,
-     `PriceClient`; swap the corresponding `mockbackend.New...Adapter` calls in
-     `app.go`.
-   - Confirm whether the real API models "product" and "plan" as one resource type with
-     a discriminator (as this mock assumes, via `CatalogItem.Kind`) or as genuinely
-     separate resources/tables; adjust `internal/apiclient/types.go` and
-     `internal/sdkbackend` accordingly if not.
-3. **Either ticket:** once real endpoints exist, re-check the Idempotency-Key and
-   request-ID findings above against the new endpoints specifically — this analysis
-   only covers the endpoints that are real today (`GetMe`, `CreatePaymentSession`,
-   `GetPaymentSession`, `ListPaymentMethods`, `ListWallets`, `GetWallet`).
+`internal/mockbackend` is unchanged in spirit — still the pre-BDT-223/542 fixture
+shapes described previously — except `Store`/`CatalogItem` now also carry `slug`
+(passed straight through from the real-shaped `CreateStoreInput.Slug` /
+`CreateCatalogItemInput.Slug` fields so the mock and real code paths share one input
+type). `DisplayName`/`ReturnURL`/`Locale`/`Branding`/`Duration`/`Availability` remain
+mock-only concepts with no real counterpart, as noted per-command above.

@@ -31,6 +31,18 @@ func (unauthenticatedCheckoutCreateGetter) Get(ctx context.Context, id string) (
 	return nil, apiclient.Meta{}, apierror.Auth(missingAPIKeyMessage)
 }
 
+type unauthenticatedCheckoutSelecter struct{}
+
+func (unauthenticatedCheckoutSelecter) Select(ctx context.Context, in apiclient.SelectCheckoutInput) (*apiclient.Checkout, apiclient.Meta, error) {
+	return nil, apiclient.Meta{}, apierror.Auth(missingAPIKeyMessage)
+}
+
+type unauthenticatedPaymentMethodPolicyUpdater struct{}
+
+func (unauthenticatedPaymentMethodPolicyUpdater) PolicyUpdate(ctx context.Context, in apiclient.UpdatePaymentMethodPolicyInput) (*apiclient.PaymentMethodPolicy, apiclient.Meta, error) {
+	return nil, apiclient.Meta{}, apierror.Auth(missingAPIKeyMessage)
+}
+
 type unauthenticatedWalletBackend struct{}
 
 func (unauthenticatedWalletBackend) List(ctx context.Context) ([]apiclient.Wallet, apiclient.Meta, error) {

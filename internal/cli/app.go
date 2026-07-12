@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"os"
@@ -21,6 +22,8 @@ import (
 
 const defaultBaseURL = "https://api.plaidly.io"
 
+const bootstrapAPIKeyPlaceholder = "plaidly-cli-registration-bootstrap"
+
 type GlobalConfig struct {
 	BaseURL       string
 	Environment   string
@@ -36,6 +39,7 @@ type GlobalConfig struct {
 
 type Backends struct {
 	Merchant      apiclient.MerchantClient
+	Registration  apiclient.RegistrationClient
 	Webhook       apiclient.WebhookClient
 	Credentials   apiclient.CredentialsClient
 	Store         apiclient.StoreClient
@@ -47,6 +51,19 @@ type Backends struct {
 	Wallet        apiclient.WalletClient
 	Event         apiclient.EventClient
 	Discovery     apiclient.DiscoveryClient
+}
+
+type mixedMerchantRegisterUpdater struct {
+	register sdkbackend.MerchantRegisterer
+	update   mockbackend.MerchantAdapter
+}
+
+func (m mixedMerchantRegisterUpdater) Register(ctx context.Context, in apiclient.RegisterMerchantInput) (*apiclient.Merchant, apiclient.Meta, error) {
+	return m.register.Register(ctx, in)
+}
+
+func (m mixedMerchantRegisterUpdater) Update(ctx context.Context, in apiclient.UpdateMerchantInput) (*apiclient.Merchant, apiclient.Meta, error) {
+	return m.update.Update(ctx, in)
 }
 
 type App struct {
@@ -135,31 +152,49 @@ func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 
 	doer := sdkbackend.Doer{Retries: cfg.Retries}
 
-	backends := Backends{
-		Webhook:     mockbackend.NewWebhookAdapter(mockState),
-		Credentials: mockbackend.NewCredentialsAdapter(mockState),
-		Store:       mockbackend.NewStoreAdapter(mockState),
-		Product:     mockbackend.NewProductAdapter(mockState),
-		Plan:        mockbackend.NewPlanAdapter(mockState),
-		Price:       mockbackend.NewPriceAdapter(mockState),
-		Event:       sdkbackend.NewEventVerifier(),
-		Discovery:   mockbackend.NewDiscoveryAdapter(mockState, cfg.BaseURL),
+	regClient := sdkClient
+	if regClient == nil {
+		client, err := plaidly.NewClient(bootstrapAPIKeyPlaceholder,
+			plaidly.WithBaseURL(cfg.BaseURL),
+			plaidly.WithHTTPClient(&http.Client{}),
+		)
+		if err != nil {
+			return apierror.Internal("failed to construct registration bootstrap client: " + err.Error())
+		}
+		regClient = client
 	}
 
-	merchantRU := mockbackend.NewMerchantAdapter(mockState)
-	paymentPolicy := mockbackend.NewPaymentMethodPolicyAdapter(mockState)
-	checkoutSelect := mockbackend.NewCheckoutSelectAdapter(mockState)
+	backends := Backends{
+		Webhook:      mockbackend.NewWebhookAdapter(mockState),
+		Credentials:  mockbackend.NewCredentialsAdapter(mockState),
+		Event:        sdkbackend.NewEventVerifier(),
+		Discovery:    mockbackend.NewDiscoveryAdapter(mockState, cfg.BaseURL),
+		Registration: sdkbackend.NewRegistrationClient(regClient, doer),
+	}
+
+	merchantRU := mixedMerchantRegisterUpdater{
+		register: sdkbackend.NewMerchantRegisterer(regClient, doer),
+		update:   mockbackend.NewMerchantAdapter(mockState),
+	}
 
 	if sdkClient != nil {
 		backends.Merchant = apiclient.ComposeMerchant(sdkbackend.NewMerchantGetter(sdkClient, doer), merchantRU)
-		backends.PaymentMethod = apiclient.ComposePaymentMethod(sdkbackend.NewPaymentMethodLister(sdkClient, doer), paymentPolicy)
-		backends.Checkout = apiclient.ComposeCheckout(sdkbackend.NewCheckoutCreateGetter(sdkClient, doer), checkoutSelect)
+		backends.PaymentMethod = apiclient.ComposePaymentMethod(sdkbackend.NewPaymentMethodLister(sdkClient, doer), sdkbackend.NewPaymentMethodPolicyUpdater(sdkClient, doer))
+		backends.Checkout = apiclient.ComposeCheckout(sdkbackend.NewCheckoutCreateGetter(sdkClient, doer), sdkbackend.NewCheckoutSelecter(sdkClient, doer))
 		backends.Wallet = sdkbackend.NewWalletBackend(sdkClient, doer)
+		backends.Store = sdkbackend.NewStoreBackend(sdkClient, doer)
+		backends.Product = sdkbackend.NewCatalogItemBackend(sdkClient, doer, "product")
+		backends.Plan = sdkbackend.NewCatalogItemBackend(sdkClient, doer, "plan")
+		backends.Price = sdkbackend.NewPriceBackend(sdkClient, doer)
 	} else {
 		backends.Merchant = apiclient.ComposeMerchant(unauthenticatedMerchantGetter{}, merchantRU)
-		backends.PaymentMethod = apiclient.ComposePaymentMethod(unauthenticatedPaymentMethodLister{}, paymentPolicy)
-		backends.Checkout = apiclient.ComposeCheckout(unauthenticatedCheckoutCreateGetter{}, checkoutSelect)
+		backends.PaymentMethod = apiclient.ComposePaymentMethod(unauthenticatedPaymentMethodLister{}, unauthenticatedPaymentMethodPolicyUpdater{})
+		backends.Checkout = apiclient.ComposeCheckout(unauthenticatedCheckoutCreateGetter{}, unauthenticatedCheckoutSelecter{})
 		backends.Wallet = unauthenticatedWalletBackend{}
+		backends.Store = mockbackend.NewStoreAdapter(mockState)
+		backends.Product = mockbackend.NewProductAdapter(mockState)
+		backends.Plan = mockbackend.NewPlanAdapter(mockState)
+		backends.Price = mockbackend.NewPriceAdapter(mockState)
 	}
 
 	app.Backends = backends
