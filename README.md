@@ -41,9 +41,7 @@ mock (documented per-flag in `--help` text too).
 go install github.com/plaidly/plaidly-cli/cmd/plaidly-cli@latest
 ```
 
-This will not work until `github.com/plaidly/plaidly-cli` exists as a real, pushed
-GitHub repository — this scaffold is currently local-only (see "Repo status" below).
-Until then, build from source:
+The repository is published at `github.com/plaidly/plaidly-cli`. To build from source:
 
 ```bash
 git clone <this-repo>
@@ -53,11 +51,10 @@ go build -o plaidly-cli ./cmd/plaidly-cli
 
 ## Repo status
 
-This directory is a local git repository with no remote configured. It was scaffolded
-at `src/plaidly/plaidly-sdks/plaidly-cli/` under the module path
-`github.com/plaidly/plaidly-cli`, matching where the real repo will live once a human
-runs `gh repo create plaidly/plaidly-cli` and pushes it. The module path will keep
-working unchanged after that point.
+This directory is the canonical local checkout of
+`https://github.com/plaidly/plaidly-cli`. An older second checkout currently exists at
+`src/plaidly/plaidly-sdks/plaidly-cli/`; treat the two git worktrees independently
+until that duplicate is removed.
 
 ## JSON by default
 
