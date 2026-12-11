@@ -1,6 +1,7 @@
 package sdkbackend
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -88,4 +89,17 @@ func mapTransportErr(err error) *apierror.Error {
 
 func apiInternalDecodeErr(err error) *apierror.Error {
 	return apierror.Internal("decode response: " + err.Error())
+}
+
+// jsonReader marshals v to JSON and wraps it as an io.Reader, for calling
+// generated plaidly-go client methods that take a raw body reader plus an
+// explicit content type (the *WithBody variants), which is how this package
+// sends request shapes plaidly-go's typed methods don't know about yet
+// (e.g. the paymentMethods candidate-set field on CreatePaymentSessionRequest).
+func jsonReader(v any) io.Reader {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return bytes.NewReader(nil)
+	}
+	return bytes.NewReader(b)
 }

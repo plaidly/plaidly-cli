@@ -35,18 +35,21 @@ type GlobalConfig struct {
 }
 
 type Backends struct {
-	Merchant      apiclient.MerchantClient
-	Webhook       apiclient.WebhookClient
-	Credentials   apiclient.CredentialsClient
-	Store         apiclient.StoreClient
-	Product       apiclient.ProductClient
-	Plan          apiclient.PlanClient
-	Price         apiclient.PriceClient
-	PaymentMethod apiclient.PaymentMethodClient
-	Checkout      apiclient.CheckoutClient
-	Wallet        apiclient.WalletClient
-	Event         apiclient.EventClient
-	Discovery     apiclient.DiscoveryClient
+	Merchant         apiclient.MerchantClient
+	Registration     apiclient.RegistrationClient
+	ProofOfWork      apiclient.ProofOfWorkSolver
+	Webhook          apiclient.WebhookClient
+	Credentials      apiclient.CredentialsClient
+	Store            apiclient.StoreClient
+	Product          apiclient.ProductClient
+	Plan             apiclient.PlanClient
+	Price            apiclient.PriceClient
+	CatalogDiscovery apiclient.CatalogDiscoveryClient
+	PaymentMethod    apiclient.PaymentMethodClient
+	Checkout         apiclient.CheckoutClient
+	Wallet           apiclient.WalletClient
+	Event            apiclient.EventClient
+	Discovery        apiclient.DiscoveryClient
 }
 
 type App struct {
@@ -134,32 +137,50 @@ func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 	}
 
 	doer := sdkbackend.Doer{Retries: cfg.Retries}
+	// A REST client bound to whatever API key is configured (possibly
+	// empty). It backs every endpoint this rewiring adds directly via REST
+	// (plaidly-go has no typed methods for any of them — see
+	// DEPENDENCIES.md), both public (registration, checkout select, catalog
+	// discovery — safe to call with no key) and authenticated (credentials,
+	// webhook, payment-method policy, catalog CRUD — gated below on
+	// cfg.APIKey being present, same convention as the pre-existing
+	// unauthenticated* stubs).
+	restClient := sdkbackend.NewRESTClient(cfg.BaseURL, cfg.APIKey, &http.Client{}, doer)
 
 	backends := Backends{
-		Webhook:     mockbackend.NewWebhookAdapter(mockState),
-		Credentials: mockbackend.NewCredentialsAdapter(mockState),
-		Store:       mockbackend.NewStoreAdapter(mockState),
-		Product:     mockbackend.NewProductAdapter(mockState),
-		Plan:        mockbackend.NewPlanAdapter(mockState),
-		Price:       mockbackend.NewPriceAdapter(mockState),
-		Event:       sdkbackend.NewEventVerifier(),
-		Discovery:   mockbackend.NewDiscoveryAdapter(mockState, cfg.BaseURL),
+		Registration:     sdkbackend.NewRegistrationBackend(restClient),
+		ProofOfWork:      sdkbackend.NewProofOfWorkSolver(),
+		CatalogDiscovery: sdkbackend.NewCatalogDiscoveryBackend(restClient),
+		Event:            sdkbackend.NewEventVerifier(),
+		Discovery:        mockbackend.NewDiscoveryAdapter(mockState, cfg.BaseURL),
 	}
 
-	merchantRU := mockbackend.NewMerchantAdapter(mockState)
-	paymentPolicy := mockbackend.NewPaymentMethodPolicyAdapter(mockState)
-	checkoutSelect := mockbackend.NewCheckoutSelectAdapter(mockState)
+	merchantUpdater := mockbackend.NewMerchantUpdateAdapter(mockState)
+	merchantRegisterer := sdkbackend.NewMerchantRegisterBackend(restClient)
+	checkoutSelect := sdkbackend.NewCheckoutSelectBackend(restClient)
 
 	if sdkClient != nil {
-		backends.Merchant = apiclient.ComposeMerchant(sdkbackend.NewMerchantGetter(sdkClient, doer), merchantRU)
-		backends.PaymentMethod = apiclient.ComposePaymentMethod(sdkbackend.NewPaymentMethodLister(sdkClient, doer), paymentPolicy)
+		backends.Merchant = apiclient.ComposeMerchant(sdkbackend.NewMerchantGetter(sdkClient, doer), merchantRegisterer, merchantUpdater)
+		backends.PaymentMethod = sdkbackend.NewPaymentMethodBackend(sdkClient, doer, restClient)
 		backends.Checkout = apiclient.ComposeCheckout(sdkbackend.NewCheckoutCreateGetter(sdkClient, doer), checkoutSelect)
 		backends.Wallet = sdkbackend.NewWalletBackend(sdkClient, doer)
+		backends.Credentials = sdkbackend.NewCredentialsBackend(restClient)
+		backends.Webhook = sdkbackend.NewWebhookBackend(restClient)
+		backends.Store = sdkbackend.NewStoreBackend(restClient)
+		backends.Product = sdkbackend.NewProductBackend(restClient)
+		backends.Plan = sdkbackend.NewPlanBackend(restClient)
+		backends.Price = sdkbackend.NewPriceBackend(restClient)
 	} else {
-		backends.Merchant = apiclient.ComposeMerchant(unauthenticatedMerchantGetter{}, merchantRU)
-		backends.PaymentMethod = apiclient.ComposePaymentMethod(unauthenticatedPaymentMethodLister{}, paymentPolicy)
+		backends.Merchant = apiclient.ComposeMerchant(unauthenticatedMerchantGetter{}, merchantRegisterer, merchantUpdater)
+		backends.PaymentMethod = unauthenticatedPaymentMethodBackend{}
 		backends.Checkout = apiclient.ComposeCheckout(unauthenticatedCheckoutCreateGetter{}, checkoutSelect)
 		backends.Wallet = unauthenticatedWalletBackend{}
+		backends.Credentials = unauthenticatedCredentialsBackend{}
+		backends.Webhook = unauthenticatedWebhookBackend{}
+		backends.Store = unauthenticatedStoreBackend{}
+		backends.Product = unauthenticatedProductBackend{}
+		backends.Plan = unauthenticatedPlanBackend{}
+		backends.Price = unauthenticatedPriceBackend{}
 	}
 
 	app.Backends = backends

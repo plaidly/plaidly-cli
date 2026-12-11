@@ -19,27 +19,18 @@ type idemEntry struct {
 	Response    json.RawMessage `json:"response,omitempty"`
 }
 
+// state only needs to hold what's still mock-backed today: the merchant
+// record `merchant update` mutates (no real update endpoint exists) and the
+// discover command's fixed document. Every other resource group that used
+// to live here (webhook, credentials, stores, products, plans, prices,
+// payment policy, checkout select) is now real — see DEPENDENCIES.md.
 type state struct {
-	Merchant       *apiclient.Merchant               `json:"merchant"`
-	Webhook        *apiclient.WebhookConfig          `json:"webhook"`
-	Credentials    map[string]*apiclient.Credential  `json:"credentials"`
-	Stores         map[string]*apiclient.Store       `json:"stores"`
-	Products       map[string]*apiclient.CatalogItem `json:"products"`
-	Plans          map[string]*apiclient.CatalogItem `json:"plans"`
-	Prices         map[string]*apiclient.Price       `json:"prices"`
-	PaymentPolicy  *apiclient.PaymentMethodPolicy    `json:"payment_policy"`
-	Checkouts      map[string]*apiclient.Checkout    `json:"checkouts"`
-	IdempotencyLog map[string]idemEntry              `json:"idempotency_log"`
+	Merchant       *apiclient.Merchant  `json:"merchant"`
+	IdempotencyLog map[string]idemEntry `json:"idempotency_log"`
 }
 
 func newEmptyState() *state {
 	return &state{
-		Credentials:    map[string]*apiclient.Credential{},
-		Stores:         map[string]*apiclient.Store{},
-		Products:       map[string]*apiclient.CatalogItem{},
-		Plans:          map[string]*apiclient.CatalogItem{},
-		Prices:         map[string]*apiclient.Price{},
-		Checkouts:      map[string]*apiclient.Checkout{},
 		IdempotencyLog: map[string]idemEntry{},
 	}
 }
@@ -77,7 +68,7 @@ func New(path string, opts ...Option) (*Backend, error) {
 			return nil, err
 		}
 	}
-	if b.st.Merchant == nil && len(b.st.Stores) == 0 {
+	if b.st.Merchant == nil {
 		b.seed()
 		if path != "" {
 			b.persistLocked()
@@ -100,24 +91,6 @@ func (b *Backend) load() error {
 	st := newEmptyState()
 	if err := json.Unmarshal(data, st); err != nil {
 		return err
-	}
-	if st.Credentials == nil {
-		st.Credentials = map[string]*apiclient.Credential{}
-	}
-	if st.Stores == nil {
-		st.Stores = map[string]*apiclient.Store{}
-	}
-	if st.Products == nil {
-		st.Products = map[string]*apiclient.CatalogItem{}
-	}
-	if st.Plans == nil {
-		st.Plans = map[string]*apiclient.CatalogItem{}
-	}
-	if st.Prices == nil {
-		st.Prices = map[string]*apiclient.Price{}
-	}
-	if st.Checkouts == nil {
-		st.Checkouts = map[string]*apiclient.Checkout{}
 	}
 	if st.IdempotencyLog == nil {
 		st.IdempotencyLog = map[string]idemEntry{}
@@ -171,28 +144,6 @@ func withIdempotency[T any](b *Backend, scope, key string, payload any, create f
 	}
 	b.persistLocked()
 	return result, nil
-}
-
-func withIdempotencyVoid(b *Backend, scope, key string, payload any, mutate func() error) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	entryKey := scope + ":" + key
-	if key != "" {
-		if entry, ok := b.st.IdempotencyLog[entryKey]; ok {
-			if entry.Fingerprint != fingerprint(payload) {
-				return apierror.Conflict("idempotency key already used with a different payload for " + scope)
-			}
-			return nil
-		}
-	}
-	if err := mutate(); err != nil {
-		return err
-	}
-	if key != "" {
-		b.st.IdempotencyLog[entryKey] = idemEntry{Fingerprint: fingerprint(payload)}
-	}
-	b.persistLocked()
-	return nil
 }
 
 func (b *Backend) meta() apiclient.Meta {

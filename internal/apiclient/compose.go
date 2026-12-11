@@ -2,22 +2,30 @@ package apiclient
 
 import "context"
 
+// MerchantGetter, MerchantRegisterer, and MerchantUpdater are composed into
+// a MerchantClient because the three operations have different auth/real
+// status: Get requires auth (real), Register is public (real, the
+// registration "finalize" step), and Update has no real endpoint (mock).
 type MerchantGetter interface {
 	Get(ctx context.Context) (*Merchant, Meta, error)
 }
 
-type MerchantRegisterUpdater interface {
+type MerchantRegisterer interface {
 	Register(ctx context.Context, in RegisterMerchantInput) (*Merchant, Meta, error)
+}
+
+type MerchantUpdater interface {
 	Update(ctx context.Context, in UpdateMerchantInput) (*Merchant, Meta, error)
 }
 
 type merchantComposite struct {
-	getter MerchantGetter
-	ru     MerchantRegisterUpdater
+	getter     MerchantGetter
+	registerer MerchantRegisterer
+	updater    MerchantUpdater
 }
 
-func ComposeMerchant(getter MerchantGetter, ru MerchantRegisterUpdater) MerchantClient {
-	return merchantComposite{getter: getter, ru: ru}
+func ComposeMerchant(getter MerchantGetter, registerer MerchantRegisterer, updater MerchantUpdater) MerchantClient {
+	return merchantComposite{getter: getter, registerer: registerer, updater: updater}
 }
 
 func (m merchantComposite) Get(ctx context.Context) (*Merchant, Meta, error) {
@@ -25,38 +33,16 @@ func (m merchantComposite) Get(ctx context.Context) (*Merchant, Meta, error) {
 }
 
 func (m merchantComposite) Register(ctx context.Context, in RegisterMerchantInput) (*Merchant, Meta, error) {
-	return m.ru.Register(ctx, in)
+	return m.registerer.Register(ctx, in)
 }
 
 func (m merchantComposite) Update(ctx context.Context, in UpdateMerchantInput) (*Merchant, Meta, error) {
-	return m.ru.Update(ctx, in)
+	return m.updater.Update(ctx, in)
 }
 
-type PaymentMethodLister interface {
-	List(ctx context.Context) ([]PaymentMethod, Meta, error)
-}
-
-type PaymentMethodPolicyUpdater interface {
-	PolicyUpdate(ctx context.Context, in UpdatePaymentMethodPolicyInput) (*PaymentMethodPolicy, Meta, error)
-}
-
-type paymentMethodComposite struct {
-	lister  PaymentMethodLister
-	updater PaymentMethodPolicyUpdater
-}
-
-func ComposePaymentMethod(lister PaymentMethodLister, updater PaymentMethodPolicyUpdater) PaymentMethodClient {
-	return paymentMethodComposite{lister: lister, updater: updater}
-}
-
-func (p paymentMethodComposite) List(ctx context.Context) ([]PaymentMethod, Meta, error) {
-	return p.lister.List(ctx)
-}
-
-func (p paymentMethodComposite) PolicyUpdate(ctx context.Context, in UpdatePaymentMethodPolicyInput) (*PaymentMethodPolicy, Meta, error) {
-	return p.updater.PolicyUpdate(ctx, in)
-}
-
+// CheckoutCreateGetter and CheckoutSelecter are composed because Create/Get
+// require merchant auth while Select is public (the payer authorizes with
+// knowledge of the intent id alone).
 type CheckoutCreateGetter interface {
 	Create(ctx context.Context, in CreateCheckoutInput) (*Checkout, Meta, error)
 	Get(ctx context.Context, id string) (*Checkout, Meta, error)

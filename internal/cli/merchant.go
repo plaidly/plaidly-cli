@@ -12,42 +12,11 @@ import (
 func newMerchantCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "merchant",
-		Short: "Manage the sandbox merchant account",
+		Short: "Manage the merchant account",
 	}
 	cmd.AddCommand(newMerchantRegisterCmd(app))
 	cmd.AddCommand(newMerchantGetCmd(app))
 	cmd.AddCommand(newMerchantUpdateCmd(app))
-	return cmd
-}
-
-func newMerchantRegisterCmd(app *App) *cobra.Command {
-	var name, email, webhookURL, environment string
-	cmd := &cobra.Command{
-		Use:   "register",
-		Short: "Register a new sandbox merchant (mock: BDT-542 not yet live)",
-	}
-	idemFlag := addIdempotencyFlag(cmd)
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		key := cliio.ResolveIdempotencyKey(*idemFlag)
-		return execSecretCmd(cmd, app, key, func(ctx context.Context) (any, apiclient.Meta, error) {
-			m, meta, err := app.Backends.Merchant.Register(ctx, apiclient.RegisterMerchantInput{
-				IdempotencyKey: key,
-				Name:           name,
-				Email:          email,
-				WebhookURL:     webhookURL,
-				Environment:    environment,
-			})
-			if err != nil {
-				return nil, meta, err
-			}
-			return m, meta, nil
-		})
-	}
-	cmd.Flags().StringVar(&name, "name", "", "merchant display name")
-	cmd.Flags().StringVar(&email, "email", "", "merchant contact email")
-	cmd.Flags().StringVar(&webhookURL, "webhook-url", "", "webhook delivery URL")
-	cmd.Flags().StringVar(&environment, "merchant-environment", "sandbox", "sandbox or production")
-	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }
 
@@ -72,7 +41,7 @@ func newMerchantUpdateCmd(app *App) *cobra.Command {
 	var setName, setEmail, setWebhookURL bool
 	cmd := &cobra.Command{
 		Use:   "update",
-		Short: "Update the sandbox merchant profile (mock: BDT-542 not yet live)",
+		Short: "Update the merchant profile (mock: no real update endpoint exists today)",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {

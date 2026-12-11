@@ -12,7 +12,7 @@ import (
 func newWebhookCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "webhook",
-		Short: "Configure and test the merchant webhook endpoint (mock: BDT-542 not yet live)",
+		Short: "Configure and test the merchant webhook endpoint (real: BDT-542)",
 	}
 	cmd.AddCommand(newWebhookConfigureCmd(app))
 	cmd.AddCommand(newWebhookTestCmd(app))
@@ -23,17 +23,17 @@ func newWebhookConfigureCmd(app *App) *cobra.Command {
 	var url string
 	cmd := &cobra.Command{
 		Use:   "configure",
-		Short: "Set the webhook delivery URL",
+		Short: "Set the webhook delivery URL, returning the updated merchant record (real: PUT /v1/me/webhook)",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		key := cliio.ResolveIdempotencyKey(*idemFlag)
 		return execCmd(cmd, app, key, func(ctx context.Context) (any, apiclient.Meta, error) {
-			cfg, meta, err := app.Backends.Webhook.Configure(ctx, apiclient.ConfigureWebhookInput{IdempotencyKey: key, URL: url})
+			m, meta, err := app.Backends.Webhook.Configure(ctx, apiclient.ConfigureWebhookInput{IdempotencyKey: key, URL: url})
 			if err != nil {
 				return nil, meta, err
 			}
-			return cfg, meta, nil
+			return m, meta, nil
 		})
 	}
 	cmd.Flags().StringVar(&url, "url", "", "webhook delivery URL")
@@ -44,7 +44,7 @@ func newWebhookConfigureCmd(app *App) *cobra.Command {
 func newWebhookTestCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "test",
-		Short: "Send a test delivery to the configured webhook URL",
+		Short: "Send a test delivery to the configured webhook URL (real: POST /v1/me/webhook/test)",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

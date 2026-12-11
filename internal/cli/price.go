@@ -12,7 +12,7 @@ import (
 func newPriceCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "price",
-		Short: "Manage prices for catalog products/plans (mock: BDT-223 not yet live)",
+		Short: "Manage prices, which belong to a plan (real: BDT-223)",
 	}
 	cmd.AddCommand(newPriceCreateCmd(app))
 	cmd.AddCommand(newPriceGetCmd(app))
@@ -24,41 +24,28 @@ func newPriceCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func parseAssets(chains, tokens, networks []string) []apiclient.Asset {
-	n := len(chains)
-	if len(tokens) < n {
-		n = len(tokens)
-	}
-	if len(networks) < n {
-		n = len(networks)
-	}
-	assets := make([]apiclient.Asset, 0, n)
-	for i := 0; i < n; i++ {
-		assets = append(assets, apiclient.Asset{Chain: chains[i], Token: tokens[i], Network: networks[i]})
-	}
-	return assets
-}
-
 func newPriceCreateCmd(app *App) *cobra.Command {
-	var productID, currency, duration, availability string
-	var amount float64
-	var chains, tokens, networks []string
+	var planID, amountSubunits, currencyOrToken, metadataJSON string
+	var allowedPaymentMethods []string
 	cmd := &cobra.Command{
 		Use:   "create",
-		Short: "Create a price for a product or plan",
+		Short: "Create a price for a plan (real: POST /v1/prices)",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		metadata, err := parseJSONMap(metadataJSON)
+		if err != nil {
+			return err
+		}
 		key := cliio.ResolveIdempotencyKey(*idemFlag)
 		return execCmd(cmd, app, key, func(ctx context.Context) (any, apiclient.Meta, error) {
 			p, meta, err := app.Backends.Price.Create(ctx, apiclient.CreatePriceInput{
-				IdempotencyKey: key,
-				ProductID:      productID,
-				Amount:         amount,
-				Currency:       currency,
-				Duration:       duration,
-				AcceptedAssets: parseAssets(chains, tokens, networks),
-				Availability:   availability,
+				IdempotencyKey:        key,
+				PlanID:                planID,
+				AmountSubunits:        amountSubunits,
+				CurrencyOrToken:       currencyOrToken,
+				AllowedPaymentMethods: allowedPaymentMethods,
+				Metadata:              metadata,
 			})
 			if err != nil {
 				return nil, meta, err
@@ -66,24 +53,21 @@ func newPriceCreateCmd(app *App) *cobra.Command {
 			return p, meta, nil
 		})
 	}
-	cmd.Flags().StringVar(&productID, "product-id", "", "owning product or plan ID")
-	cmd.Flags().Float64Var(&amount, "amount", 0, "price amount")
-	cmd.Flags().StringVar(&currency, "currency", "", "currency/token symbol, e.g. USDC")
-	cmd.Flags().StringVar(&duration, "duration", "", "ISO-8601 duration for subscriptions, e.g. P30D")
-	cmd.Flags().StringVar(&availability, "availability", "sandbox", "sandbox or production")
-	cmd.Flags().StringSliceVar(&chains, "asset-chain", nil, "accepted asset chain(s), aligned by index with --asset-token/--asset-network")
-	cmd.Flags().StringSliceVar(&tokens, "asset-token", nil, "accepted asset token(s)")
-	cmd.Flags().StringSliceVar(&networks, "asset-network", nil, "accepted asset network(s)")
-	_ = cmd.MarkFlagRequired("product-id")
-	_ = cmd.MarkFlagRequired("amount")
-	_ = cmd.MarkFlagRequired("currency")
+	cmd.Flags().StringVar(&planID, "plan-id", "", "owning plan ID")
+	cmd.Flags().StringVar(&amountSubunits, "amount-subunits", "", "integer amount in the smallest token/currency subunit, as a decimal string (e.g. 1000000 for 1 USDC)")
+	cmd.Flags().StringVar(&currencyOrToken, "currency-or-token", "", "currency/token symbol this price is denominated in, e.g. USDC")
+	cmd.Flags().StringSliceVar(&allowedPaymentMethods, "allowed-payment-method", nil, "canonical chain:network:token identity string(s) (e.g. solana:mainnet:USDC); omit to defer to the merchant-wide payment policy")
+	cmd.Flags().StringVar(&metadataJSON, "metadata", "", "arbitrary metadata as a JSON object")
+	_ = cmd.MarkFlagRequired("plan-id")
+	_ = cmd.MarkFlagRequired("amount-subunits")
+	_ = cmd.MarkFlagRequired("currency-or-token")
 	return cmd
 }
 
 func newPriceGetCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:   "get <id>",
-		Short: "Fetch a price by ID",
+		Use:   "get <price-id>",
+		Short: "Fetch a price by ID (real: GET /v1/prices/{id})",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return execCmd(cmd, app, "", func(ctx context.Context) (any, apiclient.Meta, error) {
@@ -98,30 +82,28 @@ func newPriceGetCmd(app *App) *cobra.Command {
 }
 
 func newPriceUpdateCmd(app *App) *cobra.Command {
-	var id, currency, duration, availability string
-	var amount float64
-	var chains, tokens, networks []string
+	var id, amountSubunits, currencyOrToken, metadataJSON string
+	var allowedPaymentMethods []string
 	cmd := &cobra.Command{
 		Use:   "update",
-		Short: "Update a price",
+		Short: "Update a price; only fields present are applied, plan_id is immutable (real: PATCH /v1/prices/{id})",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		in := apiclient.UpdatePriceInput{ID: id}
-		if cmd.Flags().Changed("amount") {
-			in.Amount = &amount
+		metadata, err := parseJSONMap(metadataJSON)
+		if err != nil {
+			return err
 		}
-		if cmd.Flags().Changed("currency") {
-			in.Currency = &currency
+		in := apiclient.UpdatePriceInput{ID: id, Metadata: metadata}
+		if cmd.Flags().Changed("amount-subunits") {
+			in.AmountSubunits = &amountSubunits
 		}
-		if cmd.Flags().Changed("duration") {
-			in.Duration = &duration
+		if cmd.Flags().Changed("currency-or-token") {
+			in.CurrencyOrToken = &currencyOrToken
 		}
-		if cmd.Flags().Changed("availability") {
-			in.Availability = &availability
-		}
-		if cmd.Flags().Changed("asset-chain") {
-			in.AcceptedAssets = parseAssets(chains, tokens, networks)
+		if cmd.Flags().Changed("allowed-payment-method") {
+			in.AllowedPaymentMethods = allowedPaymentMethods
+			in.AllowedPaymentMethodsSet = true
 		}
 		key := cliio.ResolveIdempotencyKey(*idemFlag)
 		in.IdempotencyKey = key
@@ -134,13 +116,10 @@ func newPriceUpdateCmd(app *App) *cobra.Command {
 		})
 	}
 	cmd.Flags().StringVar(&id, "id", "", "price ID")
-	cmd.Flags().Float64Var(&amount, "amount", 0, "new amount")
-	cmd.Flags().StringVar(&currency, "currency", "", "new currency/token symbol")
-	cmd.Flags().StringVar(&duration, "duration", "", "new ISO-8601 duration")
-	cmd.Flags().StringVar(&availability, "availability", "", "new availability: sandbox or production")
-	cmd.Flags().StringSliceVar(&chains, "asset-chain", nil, "replacement accepted asset chain(s)")
-	cmd.Flags().StringSliceVar(&tokens, "asset-token", nil, "replacement accepted asset token(s)")
-	cmd.Flags().StringSliceVar(&networks, "asset-network", nil, "replacement accepted asset network(s)")
+	cmd.Flags().StringVar(&amountSubunits, "amount-subunits", "", "new integer amount in the smallest subunit, as a decimal string")
+	cmd.Flags().StringVar(&currencyOrToken, "currency-or-token", "", "new currency/token symbol")
+	cmd.Flags().StringSliceVar(&allowedPaymentMethods, "allowed-payment-method", nil, "replacement canonical chain:network:token identity string(s)")
+	cmd.Flags().StringVar(&metadataJSON, "metadata", "", "replacement metadata as a JSON object")
 	_ = cmd.MarkFlagRequired("id")
 	return cmd
 }
@@ -149,13 +128,13 @@ func newPriceDeleteCmd(app *App) *cobra.Command {
 	var id string
 	cmd := &cobra.Command{
 		Use:   "delete",
-		Short: "Delete a price",
+		Short: "Hard-delete a price; only legal for a draft, never-published price (real: DELETE /v1/prices/{id})",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		key := cliio.ResolveIdempotencyKey(*idemFlag)
 		return execCmd(cmd, app, key, func(ctx context.Context) (any, apiclient.Meta, error) {
-			meta, err := app.Backends.Price.Delete(ctx, apiclient.DeletePriceInput{IdempotencyKey: key, ID: id})
+			meta, err := app.Backends.Price.Delete(ctx, apiclient.ResourceIDInput{IdempotencyKey: key, ID: id})
 			if err != nil {
 				return nil, meta, err
 			}
@@ -168,13 +147,14 @@ func newPriceDeleteCmd(app *App) *cobra.Command {
 }
 
 func newPriceListCmd(app *App) *cobra.Command {
-	var productID string
+	var planID, status, cursor string
+	var limit int64
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List prices, optionally filtered by product/plan",
+		Short: "List prices, optionally filtered by plan (real: GET /v1/prices)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return execCmd(cmd, app, "", func(ctx context.Context) (any, apiclient.Meta, error) {
-				list, meta, err := app.Backends.Price.List(ctx, productID)
+				list, meta, err := app.Backends.Price.List(ctx, planID, apiclient.CatalogListInput{Status: status, Cursor: cursor, Limit: limit})
 				if err != nil {
 					return nil, meta, err
 				}
@@ -182,7 +162,10 @@ func newPriceListCmd(app *App) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&productID, "product-id", "", "filter by owning product or plan ID")
+	cmd.Flags().StringVar(&planID, "plan-id", "", "filter by owning plan ID")
+	cmd.Flags().StringVar(&status, "status", "", "filter by status: draft, published, or archived")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "opaque pagination cursor from a previous response's next_cursor")
+	cmd.Flags().Int64Var(&limit, "limit", 0, "page size")
 	return cmd
 }
 
@@ -190,13 +173,13 @@ func newPricePublishCmd(app *App) *cobra.Command {
 	var id string
 	cmd := &cobra.Command{
 		Use:   "publish",
-		Short: "Transition a price to published",
+		Short: "Publish a price (real: POST /v1/prices/{id}/publish)",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		key := cliio.ResolveIdempotencyKey(*idemFlag)
 		return execCmd(cmd, app, key, func(ctx context.Context) (any, apiclient.Meta, error) {
-			p, meta, err := app.Backends.Price.Publish(ctx, apiclient.TransitionPriceInput{IdempotencyKey: key, ID: id})
+			p, meta, err := app.Backends.Price.Publish(ctx, apiclient.ResourceIDInput{IdempotencyKey: key, ID: id})
 			if err != nil {
 				return nil, meta, err
 			}
@@ -212,13 +195,13 @@ func newPriceArchiveCmd(app *App) *cobra.Command {
 	var id string
 	cmd := &cobra.Command{
 		Use:   "archive",
-		Short: "Transition a price to archived",
+		Short: "Archive a price; archiving an already-archived price is a no-op 200 (real: POST /v1/prices/{id}/archive)",
 	}
 	idemFlag := addIdempotencyFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		key := cliio.ResolveIdempotencyKey(*idemFlag)
 		return execCmd(cmd, app, key, func(ctx context.Context) (any, apiclient.Meta, error) {
-			p, meta, err := app.Backends.Price.Archive(ctx, apiclient.TransitionPriceInput{IdempotencyKey: key, ID: id})
+			p, meta, err := app.Backends.Price.Archive(ctx, apiclient.ResourceIDInput{IdempotencyKey: key, ID: id})
 			if err != nil {
 				return nil, meta, err
 			}

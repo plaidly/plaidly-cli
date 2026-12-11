@@ -29,6 +29,7 @@ func NewRootCmd(stdin io.Reader, stdout, stderr io.Writer) (*cobra.Command, *App
 	root.AddCommand(newProductCmd(app))
 	root.AddCommand(newPlanCmd(app))
 	root.AddCommand(newPriceCmd(app))
+	root.AddCommand(newCatalogCmd(app))
 	root.AddCommand(newPaymentMethodCmd(app))
 	root.AddCommand(newCheckoutCmd(app))
 	root.AddCommand(newWalletCmd(app))
