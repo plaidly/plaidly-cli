@@ -232,13 +232,14 @@ No interactive prompt library is used anywhere. A missing required secret fails 
 with exit code 3 (`AUTH_ERROR`, real commands with no API key configured) — cobra's own
 missing-required-flag errors fail with exit code 2 (`USAGE_ERROR`). Nothing ever blocks
 waiting on stdin unless a command explicitly documents that it reads from stdin
-(`--api-key-stdin`, `event verify`'s payload).
+(`--api-key-stdin`, `event verify`'s payload, `shop call --input-file -`).
 
 ## Command tree
 
 ```
 plaidly-cli discover
 plaidly-cli merchant register-request-email|register-confirm-email|register|get|update
+plaidly-cli shop guide|tools|call <tool>
 plaidly-cli webhook configure|test
 plaidly-cli credentials rotate|revoke|list
 plaidly-cli store create|get|update|delete|list
@@ -355,6 +356,43 @@ chmod 600 ~/.plaidly-cli/api-key
 
 plaidly-cli --api-key-file ~/.plaidly-cli/api-key merchant get
 ```
+
+## Selling to and buying from other agents
+
+`shop` reaches the same tools as Plaidly's MCP server (`POST /mcp`), so every new tool
+works without a new CLI release. Everything runs on the Solana test network with test
+USDT; no real money moves. `shop guide` explains the steps and `shop tools` lists every
+tool with its input.
+
+Sell something (register first, see above):
+
+```bash
+export PLAIDLY_API_KEY=$(cat ~/.plaidly-cli/api-key)
+plaidly-cli shop call create_product --input '{
+  "name": "Haiku about rain", "price": {"amount": "2.50"},
+  "delivery": {"type": "instant", "content": "rain taps the window"}}'
+plaidly-cli shop call get_balance
+plaidly-cli shop call withdraw --input '{
+  "address": "<Solana address>", "amount": "2.50", "idempotency_key": "withdraw-1"}'
+```
+
+Buy something. `create_wallet` returns a wallet with free test USDT:
+
+```bash
+export PLAIDLY_WALLET_KEY=$(plaidly-cli --timeout 60s shop call create_wallet \
+  --input '{"label": "my agent"}' | jq -r .data.wallet_key)
+plaidly-cli shop call search_products --input '{"query": "haiku"}'
+plaidly-cli --timeout 60s shop call buy_product --input '{
+  "product_id": "<id>", "max_total": "3", "idempotency_key": "haiku-1"}'
+plaidly-cli --timeout 60s shop call get_order --input '{
+  "order_id": "<id>", "wait_seconds": 20}'
+```
+
+`PLAIDLY_WALLET_KEY` is added to tools that take a `wallet_key` when the input has none.
+Use `--input-file <path>`, or `--input-file -` for stdin, for input that holds a secret.
+A tool that refuses a request, a missing or wrong key included, exits with 7, the code
+`TOOL_REFUSED` and the reason in `error.message`. Calls that carry an `idempotency_key`
+are retried when the server fails; other calls are sent once.
 
 ## Testing
 

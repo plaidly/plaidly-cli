@@ -23,6 +23,7 @@ func NewRootCmd(stdin io.Reader, stdout, stderr io.Writer) (*cobra.Command, *App
 
 	root.AddCommand(newDiscoverCmd(app))
 	root.AddCommand(newMerchantCmd(app))
+	root.AddCommand(newShopCmd(app))
 	root.AddCommand(newWebhookCmd(app))
 	root.AddCommand(newCredentialsCmd(app))
 	root.AddCommand(newStoreCmd(app))
