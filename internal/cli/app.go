@@ -18,6 +18,7 @@ import (
 	"github.com/plaidly/plaidly-cli/internal/mockbackend"
 	"github.com/plaidly/plaidly-cli/internal/sdkbackend"
 	"github.com/plaidly/plaidly-cli/internal/secretsrc"
+	"github.com/plaidly/plaidly-cli/internal/shopbackend"
 )
 
 const defaultBaseURL = "https://api.plaidly.io"
@@ -51,6 +52,7 @@ type Backends struct {
 	Wallet        apiclient.WalletClient
 	Event         apiclient.EventClient
 	Discovery     apiclient.DiscoveryClient
+	Shop          apiclient.ShopClient
 }
 
 type mixedMerchantRegisterUpdater struct {
@@ -100,6 +102,10 @@ func addGlobalFlags(root *cobra.Command) *flagSet {
 	return fs
 }
 
+func newHTTPClient() *http.Client {
+	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
 func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 	cfg := GlobalConfig{
 		Human:        *fs.human,
@@ -137,7 +143,7 @@ func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 	if cfg.APIKey != "" {
 		client, err := plaidly.NewClient(cfg.APIKey,
 			plaidly.WithBaseURL(cfg.BaseURL),
-			plaidly.WithHTTPClient(&http.Client{}),
+			plaidly.WithHTTPClient(newHTTPClient()),
 		)
 		if err != nil {
 			return apierror.Internal("failed to construct API client: " + err.Error())
@@ -156,7 +162,7 @@ func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 	if regClient == nil {
 		client, err := plaidly.NewClient(bootstrapAPIKeyPlaceholder,
 			plaidly.WithBaseURL(cfg.BaseURL),
-			plaidly.WithHTTPClient(&http.Client{}),
+			plaidly.WithHTTPClient(newHTTPClient()),
 		)
 		if err != nil {
 			return apierror.Internal("failed to construct registration bootstrap client: " + err.Error())
@@ -168,6 +174,7 @@ func buildApp(cmd *cobra.Command, app *App, fs *flagSet) error {
 		Event:        sdkbackend.NewEventVerifier(),
 		Discovery:    mockbackend.NewDiscoveryAdapter(mockState, cfg.BaseURL),
 		Registration: sdkbackend.NewRegistrationClient(regClient, doer),
+		Shop:         shopbackend.New(cfg.BaseURL, cfg.APIKey, newHTTPClient(), doer),
 	}
 
 	merchantRU := mixedMerchantRegisterUpdater{
